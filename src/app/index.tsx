@@ -5,7 +5,7 @@ export default function Index() {
     if(isLogin){
         // Redirect to the appropriate dashboard based on user role
         const vendorName = localStorage.getItem('vendorName');
-        if (vendorName === "nurafifahhasanah5@gmail.com-") {
+        if (vendorName === "nurafifahhasanah5@gmail.com") {
             return <Redirect href={"/(admin-tabs)" as any} />;
         } else {
             return <Redirect href={"/(vendor-tabs)" as any} />;
