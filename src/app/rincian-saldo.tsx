@@ -1,77 +1,37 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-    Alert,
-    SafeAreaView,
+      SafeAreaView,
     ScrollView,
     Text,
     TouchableOpacity,
     View,
 } from 'react-native';
 import { styles } from '../styles/vendor/rincian-saldo.styles';
-
-interface MutationItem {
-  id: string;
-  title: string;
-  reference: string;
-  date: string;
-  amount: string;
-  type: 'in' | 'out';
-  status: 'Selesai' | 'Diproses';
-}
-
-const MUTATION_HISTORY: MutationItem[] = [
-  {
-    id: 'mut-1',
-    title: 'Pembayaran Order FTL #XPDC-20261102-008',
-    reference: 'INV-XPDC-8821',
-    date: '02 Nov 2026 • 11:15 WIB',
-    amount: '+ Rp 2.000.000',
-    type: 'in',
-    status: 'Selesai',
-  },
-  {
-    id: 'mut-2',
-    title: 'Pembayaran Order FTL #XPDC-20261029-014',
-    reference: 'INV-XPDC-8790',
-    date: '29 Okt 2026 • 16:40 WIB',
-    amount: '+ Rp 3.500.000',
-    type: 'in',
-    status: 'Selesai',
-  },
-  {
-    id: 'mut-3',
-    title: 'Penarikan Dana ke Rekening BCA',
-    reference: 'WD-XPDC-4410',
-    date: '25 Okt 2026 • 09:20 WIB',
-    amount: '- Rp 1.000.000',
-    type: 'out',
-    status: 'Selesai',
-  },
-];
+import { apiRequest } from '../services/mitra-api';
+import { useAppAlert } from '../components/app-alert-provider';
 
 export default function RincianSaldoScreen() {
   const router = useRouter();
-  const [availableBalance] = useState('Rp 4.500.000');
+  const showAlert = useAppAlert();
+  const [availableBalance, setAvailableBalance] = useState(0);
+  const [frozenBalance, setFrozenBalance] = useState(0);
+
+  useEffect(() => {
+    apiRequest<{ available_balance: number; frozen_balance: number }>('vendor/wallet')
+      .then((wallet) => {
+        setAvailableBalance(Number(wallet.available_balance || 0));
+        setFrozenBalance(Number(wallet.frozen_balance || 0));
+      })
+      .catch((error) => showAlert('Saldo gagal dimuat', error instanceof Error ? error.message : 'Coba lagi nanti.'));
+  }, [showAlert]);
+
+  const formatRupiah = (amount: number) => `Rp ${amount.toLocaleString('id-ID')}`;
 
   const handleWithdraw = () => {
-    Alert.alert(
-      'Konfirmasi Tarik Saldo',
-      `Ajukan pencairan saldo sebesar ${availableBalance} ke rekening BCA •••• 7890 (1234567890)?`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Ajukan Pencairan',
-          onPress: () =>
-            Alert.alert(
-              'Pengajuan Terkirim',
-              'Permintaan tarik saldo sedang diproses oleh tim keuangan XPDC.'
-            ),
-        },
-      ]
-    );
+    showAlert('Pencairan Belum Tersedia', 'Endpoint pencairan sedang ditunda. Saldo tidak dikirim ke server.');
   };
 
   return (
@@ -103,7 +63,7 @@ export default function RincianSaldoScreen() {
           </View>
 
           <Text style={styles.heroLabel}>Saldo Tersedia Pencairan</Text>
-          <Text style={styles.heroAmount}>{availableBalance}</Text>
+          <Text style={styles.heroAmount}>{formatRupiah(availableBalance)}</Text>
 
           {/* Informasi Rekening Tujuan */}
           <View style={styles.bankInfoBox}>
@@ -112,7 +72,7 @@ export default function RincianSaldoScreen() {
             </View>
             <View style={styles.bankTextFlex}>
               <Text style={styles.bankLabel}>Rekening Tujuan Pencairan</Text>
-              <Text style={styles.bankValue}>BCA •••• 7890 (1234567890)</Text>
+              <Text style={styles.bankValue}>Rekening pencairan belum tersedia</Text>
             </View>
             <View style={styles.activePill}>
               <Text style={styles.activePillText}>Aktif</Text>
@@ -126,7 +86,7 @@ export default function RincianSaldoScreen() {
             onPress={handleWithdraw}
           >
             <MaterialCommunityIcons name="cash-fast" size={20} color="#0284C7" />
-            <Text style={styles.withdrawButtonText}>Tarik Saldo (Withdraw)</Text>
+            <Text style={styles.withdrawButtonText}>Pencairan Belum Tersedia</Text>
           </TouchableOpacity>
         </View>
 
@@ -134,13 +94,13 @@ export default function RincianSaldoScreen() {
         <View style={styles.summaryGrid}>
           <View style={styles.summaryMiniCard}>
             <Text style={styles.miniLabel}>Dalam Proses Pencairan</Text>
-            <Text style={styles.miniValue}>Rp 0</Text>
-            <Text style={styles.miniSub}>Tidak ada antrean</Text>
+            <Text style={styles.miniValue}>{formatRupiah(frozenBalance)}</Text>
+            <Text style={styles.miniSub}>Saldo dibekukan</Text>
           </View>
           <View style={styles.summaryMiniCard}>
             <Text style={styles.miniLabel}>Total Dicairkan Bulan Ini</Text>
-            <Text style={styles.miniValue}>Rp 1.000.000</Text>
-            <Text style={styles.miniSubGreen}>1 transaksi berhasil</Text>
+            <Text style={styles.miniValue}>—</Text>
+            <Text style={styles.miniSubGreen}>Riwayat transaksi belum tersedia</Text>
           </View>
         </View>
 
@@ -148,49 +108,7 @@ export default function RincianSaldoScreen() {
         <View style={styles.mutationSection}>
           <Text style={styles.sectionTitle}>Riwayat Mutasi Terbaru</Text>
 
-          {MUTATION_HISTORY.map((item, idx) => {
-            const isIncome = item.type === 'in';
-            const isLast = idx === MUTATION_HISTORY.length - 1;
-
-            return (
-              <View
-                key={item.id}
-                style={[styles.mutationRow, isLast && styles.mutationRowLast]}
-              >
-                <View
-                  style={[
-                    styles.mutationIconBox,
-                    { backgroundColor: isIncome ? '#DCFCE7' : '#FEE2E2' },
-                  ]}
-                >
-                  <MaterialCommunityIcons
-                    name={isIncome ? 'arrow-bottom-left' : 'arrow-top-right'}
-                    size={20}
-                    color={isIncome ? '#16A34A' : '#DC2626'}
-                  />
-                </View>
-
-                <View style={styles.mutationInfoFlex}>
-                  <Text style={styles.mutationTitle}>{item.title}</Text>
-                  <Text style={styles.mutationSub}>
-                    {item.reference} • {item.date}
-                  </Text>
-                </View>
-
-                <View style={styles.mutationRight}>
-                  <Text
-                    style={[
-                      styles.mutationAmount,
-                      { color: isIncome ? '#16A34A' : '#DC2626' },
-                    ]}
-                  >
-                    {item.amount}
-                  </Text>
-                  <Text style={styles.mutationStatus}>{item.status}</Text>
-                </View>
-              </View>
-            );
-          })}
+          <Text style={styles.mutationSub}>Riwayat mutasi belum tersedia dari API.</Text>
         </View>
       </ScrollView>
     </SafeAreaView>

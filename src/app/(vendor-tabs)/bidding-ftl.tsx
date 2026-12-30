@@ -3,8 +3,6 @@ import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
   ImageBackground,
   ScrollView,
   Text,
@@ -14,9 +12,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { styles } from '../../styles/vendor/bidding-ftl.styles';
-
-// GANTI URL API DI SINI
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://api.xpdc-logistik.com/v1';
+import { apiRequest } from '../../services/mitra-api';
+import { SkeletonBlock } from '../../components/skeleton-block';
+import { useAppAlert } from '../../components/app-alert-provider';
+import { canSubmitBidding, formatJakartaDateTime } from '../../utils/bidding';
 
 type OrderCategory = 'First Mile' | 'Mid Mile' | 'Last Mile';
 
@@ -33,79 +32,19 @@ interface BiddingItem {
   truckRequired: string;
   targetPrice: string;
   targetPriceNumber: number;
-  deadline: string;
-  status: 'Aktif' | 'Segera Ditutup' | 'Dimenangkan';
+  deadline?: string;
+  deadlineAt?: string;
+  deadline_at?: string;
+  status: string;
   orderType: 'Reguler' | 'Sewa Truk';
   pickupAddress: string;
   dropoffAddress: string;
   distanceKm: string;
 }
 
-const FALLBACK_BIDDING_ITEMS: BiddingItem[] = [
-  {
-    id: '1',
-    code: '#BD-101',
-    category: 'Mid Mile',
-    route: 'Jakarta → Surabaya',
-    origin: 'Jakarta',
-    destination: 'Surabaya',
-    commodity: 'Elektronik Konsumsi (5 Ton / 24 m³)',
-    weight: '5 Ton',
-    volume: '24 m³',
-    truckRequired: 'Fuso Bak (Full Truck Load)',
-    targetPrice: 'Rp 4.500.000',
-    targetPriceNumber: 4500000,
-    deadline: 'Berakhir hari ini, 15:00 WIB',
-    status: 'Segera Ditutup',
-    orderType: 'Sewa Truk',
-    pickupAddress: 'Pool Cakung, Jakarta Timur',
-    dropoffAddress: 'Gudang Waru, Surabaya',
-    distanceKm: '785',
-  },
-  {
-    id: '2',
-    code: '#BD-102',
-    category: 'First Mile',
-    route: 'Bandung → Semarang',
-    origin: 'Bandung',
-    destination: 'Semarang',
-    commodity: 'Tekstil & Garmen (2 Ton / 8 m³)',
-    weight: '2 Ton',
-    volume: '8 m³',
-    truckRequired: 'Truk Konsolidasi Reguler',
-    targetPrice: 'Rp 2.100.000',
-    targetPriceNumber: 2100000,
-    deadline: 'Berakhir besok, 10:00 WIB',
-    status: 'Aktif',
-    orderType: 'Reguler',
-    pickupAddress: 'Kawasan Industri Rancaekek, Bandung',
-    dropoffAddress: 'Kaligawe Industrial Park, Semarang',
-    distanceKm: '440',
-  },
-  {
-    id: '3',
-    code: '#BD-103',
-    category: 'Last Mile',
-    route: 'Tangerang → Bekasi',
-    origin: 'Tangerang',
-    destination: 'Bekasi',
-    commodity: 'FMCG & Kebutuhan Harian (1,5 Ton / 6 m³)',
-    weight: '1,5 Ton',
-    volume: '6 m³',
-    truckRequired: 'Engkel Box (CDE)',
-    targetPrice: 'Rp 950.000',
-    targetPriceNumber: 950000,
-    deadline: 'Berakhir besok, 16:00 WIB',
-    status: 'Aktif',
-    orderType: 'Reguler',
-    pickupAddress: 'Hub Cipondoh, Tangerang',
-    dropoffAddress: 'Distribusi Center Harapan Indah, Bekasi',
-    distanceKm: '52',
-  },
-];
-
 export default function BiddingFtlScreen() {
   const router = useRouter();
+  const showAlert = useAppAlert();
 
   const [biddingList, setBiddingList] = useState<BiddingItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -113,35 +52,23 @@ export default function BiddingFtlScreen() {
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   useEffect(() => {
-    fetchBiddingDataFromApi();
-  }, []);
-
-  // ENDPOINT DAFTAR LELANG BIDDING FTL
-  const fetchBiddingDataFromApi = async () => {
-    setIsLoading(true);
-    try {
-      const response = await fetch(`${API_URL}/vendor/bidding/ftl`, {
-        method: 'GET',
-        headers: {
-          Authorization: 'Bearer TOKEN_AUTH_VENDOR',
-          'Content-Type': 'application/json',
-        },
-      });
-
-      const result = await response.json();
-      if (result.success && Array.isArray(result.data) && result.data.length > 0) {
-        setBiddingList(result.data);
-      } else {
-        setBiddingList(FALLBACK_BIDDING_ITEMS);
+    let active = true;
+    const fetchBiddingData = async () => {
+      try {
+        const items = await apiRequest<BiddingItem[]>('vendor/bidding/ftl');
+        if (active) setBiddingList(items || []);
+      } catch (error) {
+        if (active) {
+          setBiddingList([]);
+          showAlert('Gagal memuat bidding', error instanceof Error ? error.message : 'Coba lagi nanti.');
+        }
+      } finally {
+        if (active) setIsLoading(false);
       }
-    } catch (error) {
-      console.warn('Gagal menarik data lelang bidding FTL:', error);
-      setBiddingList(FALLBACK_BIDDING_ITEMS);
-      Alert.alert('Koneksi Error', 'Gagal mengambil data lelang dari server pusat XPDC.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    };
+    void fetchBiddingData();
+    return () => { active = false; };
+  }, [showAlert]);
 
   const buildNavigationParams = (item: BiddingItem) => ({
     id: item.id,
@@ -152,7 +79,7 @@ export default function BiddingFtlScreen() {
     cargo: item.commodity,
     truck: item.truckRequired,
     targetPrice: String(item.targetPriceNumber),
-    deadline: item.deadline,
+    deadline: formatJakartaDateTime(item.deadlineAt || item.deadline_at || item.deadline),
     status: item.status,
     pickupPoint: item.pickupAddress,
     dropoffPoint: item.dropoffAddress,
@@ -219,7 +146,7 @@ export default function BiddingFtlScreen() {
             showsHorizontalScrollIndicator={false}
             style={styles.tabScrollContainer}
           >
-            {['Semua', 'Aktif', 'Segera Ditutup'].map((tab) => (
+            {['Semua', 'Aktif', 'Segera Ditutup', 'Dimenangkan', 'Ditutup'].map((tab) => (
               <TouchableOpacity
                 key={tab}
                 style={[styles.tabButton, selectedTab === tab && styles.tabButtonActive]}
@@ -233,10 +160,30 @@ export default function BiddingFtlScreen() {
           </ScrollView>
 
           {isLoading ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color="#0284C7" />
-              <Text style={styles.loadingText}>Memuat data lelang dari server XPDC...</Text>
-            </View>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: 40, paddingTop: 6, gap: 14 }}
+            >
+              {[0, 1, 2].map((item) => (
+                <View key={item} style={styles.biddingCard}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+                    <SkeletonBlock style={{ width: '58%', height: 18 }} />
+                    <SkeletonBlock style={{ width: 92, height: 24, borderRadius: 12 }} />
+                  </View>
+                  <View style={{ gap: 10, marginTop: 16, padding: 12, backgroundColor: '#F8FAFC', borderRadius: 12 }}>
+                    <SkeletonBlock style={{ width: '74%', height: 14 }} />
+                    <SkeletonBlock style={{ width: '62%', height: 14 }} />
+                    <SkeletonBlock style={{ width: '68%', height: 14 }} />
+                    <SkeletonBlock style={{ width: '48%', height: 16, marginTop: 4 }} />
+                  </View>
+                  <SkeletonBlock style={{ width: '42%', height: 14, marginTop: 14 }} />
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+                    <SkeletonBlock style={{ flex: 1, height: 42, borderRadius: 10 }} />
+                    <SkeletonBlock style={{ flex: 1, height: 42, borderRadius: 10 }} />
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
           ) : (
             <ScrollView
               showsVerticalScrollIndicator={false}
@@ -251,6 +198,7 @@ export default function BiddingFtlScreen() {
                 </View>
               ) : (
                 filteredBidding.map((item) => {
+                  const canSubmitBid = canSubmitBidding(item.status);
                   let badgeBg = '#FEF3C7';
                   let badgeColor = '#D97706';
                   let badgeIcon = 'clock-alert-outline';
@@ -291,22 +239,26 @@ export default function BiddingFtlScreen() {
                         </Text>
                       </View>
 
-                      <Text style={styles.deadlineText}>⏳ {item.deadline}</Text>
+                      <Text style={styles.deadlineText}>
+                        ⏳ {formatJakartaDateTime(item.deadlineAt || item.deadline_at || item.deadline)}
+                      </Text>
 
                       <View style={styles.actionRow}>
                         <TouchableOpacity
-                          style={styles.btnOutline}
+                          style={[styles.btnOutline, !canSubmitBid && styles.btnOutlineFullWidth]}
                           onPress={() => handleOpenDetailPage(item)}
                         >
                           <Text style={styles.btnOutlineText}>Lihat Detail</Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity
-                          style={styles.btnPrimary}
-                          onPress={() => handleOpenSubmitPage(item)}
-                        >
-                          <Text style={styles.btnPrimaryText}>Ajukan Penawaran</Text>
-                        </TouchableOpacity>
+                        {canSubmitBid && (
+                          <TouchableOpacity
+                            style={styles.btnPrimary}
+                            onPress={() => handleOpenSubmitPage(item)}
+                          >
+                            <Text style={styles.btnPrimaryText}>Ajukan Penawaran</Text>
+                          </TouchableOpacity>
+                        )}
                       </View>
                     </View>
                   );

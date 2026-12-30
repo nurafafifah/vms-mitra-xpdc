@@ -176,6 +176,9 @@ export const styles = StyleSheet.create({
     borderColor: '#0284C7',
     alignItems: 'center',
   },
+  btnOutlineFullWidth: {
+    flex: 1,
+  },
   btnOutlineText: {
     color: '#0284C7',
     fontSize: 13,

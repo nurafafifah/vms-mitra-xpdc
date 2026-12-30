@@ -8,7 +8,7 @@ export default function VendorTabLayout() {
         headerShown: false, 
         tabBarActiveTintColor: '#0D69BF', 
         tabBarInactiveTintColor: '#9ca3af',
-        tabBarStyle: { height: 65, paddingBottom: 10, paddingTop: 10, backgroundColor: '#FFF' }
+        tabBarStyle: { backgroundColor: '#FFF' }
       }}
     >
       <Tabs.Screen 
@@ -43,13 +43,6 @@ export default function VendorTabLayout() {
         }} 
       />
 
-      {/* Rute Halaman Mid Mile (Full Page) */}
-      <Tabs.Screen 
-        name="mid-mile" 
-        options={{ 
-          href: null, 
-        }} 
-      />
     </Tabs>
   );
 }

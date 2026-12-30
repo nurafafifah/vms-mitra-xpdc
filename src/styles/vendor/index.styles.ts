@@ -257,6 +257,52 @@ export const styles = StyleSheet.create({
     borderRadius: 12,
     paddingRight: 32,
   },
+  chartContainer: {
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  chartPlotRow: {
+    height: 144,
+    flexDirection: 'row',
+    gap: 8,
+  },
+  chartYAxis: {
+    width: 24,
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+  },
+  chartPlot: {
+    flex: 1,
+    justifyContent: 'space-between',
+    position: 'relative',
+  },
+  chartGridLine: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+  },
+  chartAxisLabel: {
+    fontSize: 10,
+    color: '#94A3B8',
+  },
+  chartEmptyMessage: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chartEmptyText: {
+    color: '#64748B',
+    fontSize: 12,
+  },
+  chartXAxis: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginLeft: 32,
+    marginTop: 8,
+  },
   seeAllRow: {
     flexDirection: 'row',
     alignItems: 'center',

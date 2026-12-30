@@ -3,7 +3,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import {
-  Alert,
   ImageBackground,
   ScrollView,
   Text,
@@ -12,43 +11,10 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { addDealOrder, DealOrderCategory } from '../store/dealOrdersStore';
+import { DealOrderCategory } from '../store/dealOrdersStore';
+import { apiRequest } from '../services/mitra-api';
 import { styles } from '../styles/vendor/bidding-submit.styles';
-
-// GANTI URL API DI SINI
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://api.xpdc-logistik.com/v1';
-
-interface DriverOption {
-  id: string;
-  name: string;
-  nopol: string;
-  truckType: string;
-  phone: string;
-}
-
-const DRIVER_OPTIONS: DriverOption[] = [
-  {
-    id: 'drv-1',
-    name: 'Budi Santoso',
-    nopol: 'B 9123 XTR',
-    truckType: 'Fuso Bak',
-    phone: '081234567801',
-  },
-  {
-    id: 'drv-2',
-    name: 'Rizky Pratama',
-    nopol: 'B 9481 KXP',
-    truckType: 'Wingbox',
-    phone: '081234567802',
-  },
-  {
-    id: 'drv-3',
-    name: 'Ahmad Fauzi',
-    nopol: 'D 8721 VXP',
-    truckType: 'CDD Long Box',
-    phone: '081234567803',
-  },
-];
+import { useAppAlert } from '../components/app-alert-provider';
 
 function normalizeCategory(rawCategory?: string): DealOrderCategory {
   const lower = (rawCategory || '').toLowerCase();
@@ -57,14 +23,10 @@ function normalizeCategory(rawCategory?: string): DealOrderCategory {
   return 'Mid Mile';
 }
 
-function getOrderTargetRoute(category: DealOrderCategory): string {
-  if (category === 'First Mile') return '/first-mile';
-  if (category === 'Last Mile') return '/last-mile';
-  return '/mid-mile';
-}
 
 export default function BiddingSubmitScreen() {
   const router = useRouter();
+  const showAlert = useAppAlert();
   const params = useLocalSearchParams<{
     code?: string;
     category?: string;
@@ -84,100 +46,38 @@ export default function BiddingSubmitScreen() {
   const targetPriceNum = Number(params.targetPrice || 4500000);
 
   const [bidAmount, setBidAmount] = useState('');
-  const [selectedDriverId, setSelectedDriverId] = useState<string>(DRIVER_OPTIONS[0].id);
   const [note, setNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const numericBid = Number(bidAmount.replace(/\D/g, ''));
-  const selectedDriver =
-    DRIVER_OPTIONS.find((d) => d.id === selectedDriverId) || DRIVER_OPTIONS[0];
 
-  // ENDPOINT SUBMIT PENAWARAN BIDDING & ASSIGN DRIVER
   const handleSubmitOffer = async () => {
     if (!numericBid || numericBid <= 0) {
-      Alert.alert('Nominal Belum Valid', 'Silakan masukkan nominal penawaran harga yang valid.');
+      showAlert('Nominal Belum Valid', 'Masukkan nominal penawaran yang valid.');
       return;
     }
 
     setIsSubmitting(true);
-    const orderCode = params.code || '#BD-101';
-    const pickupPoint = params.pickupPoint || 'Pool Cakung, Jakarta Timur';
-    const dropoffPoint = params.dropoffPoint || 'Gudang Waru, Surabaya';
-    const cargo = params.cargo || 'Elektronik Konsumsi (5 Ton / 24 m³)';
-    const truck = params.truck || selectedDriver.truckType;
-    const trimmedNote = note.trim() || undefined;
-    const targetOrderRoute = getOrderTargetRoute(category);
-
     try {
-      await fetch(`${API_URL}/vendor/bidding/submit`, {
+      const result = await apiRequest<{ status: string }>('vendor/bidding/submit', {
         method: 'POST',
-        headers: {
-          Authorization: 'Bearer TOKEN_AUTH_VENDOR',
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify({
-          code: orderCode,
-          category,
-          route: routeLabel,
-          origin,
-          destination,
-          pickupPoint,
-          dropoffPoint,
-          cargo,
-          truck,
+          code: params.code,
           bidPrice: numericBid,
-          driverId: selectedDriver.id,
-          driverName: selectedDriver.name,
-          driverNopol: selectedDriver.nopol,
-          driverPhone: selectedDriver.phone,
-          note: trimmedNote,
+          note: note.trim() || undefined,
         }),
       });
+      showAlert(
+        'Penawaran Terkirim',
+        'Penawaran sudah tercatat dan menunggu keputusan XPDC. Penawaran ini belum menjadi order dan belum menugaskan driver.',
+        [{ text: 'Kembali ke bidding', onPress: () => router.back() }]
+      );
+      return result;
     } catch (error) {
-      console.warn('Gagal mengirim penawaran ke API, menyimpan ke state lokal:', error);
+      showAlert('Penawaran gagal dikirim', error instanceof Error ? error.message : 'Coba lagi nanti.');
     } finally {
       setIsSubmitting(false);
     }
-
-    addDealOrder({
-      code: orderCode,
-      category,
-      route: routeLabel,
-      origin,
-      destination,
-      pickupPoint,
-      dropoffPoint,
-      cargo,
-      truck,
-      bidPrice: numericBid,
-      driverName: selectedDriver.name,
-      driverNopol: selectedDriver.nopol,
-      driverPhone: selectedDriver.phone,
-      note: trimmedNote,
-    });
-
-    Alert.alert(
-      'Penawaran Deal & Ditugaskan',
-      `Order ${orderCode} (${category}) senilai Rp ${numericBid.toLocaleString(
-        'id-ID'
-      )} di-assign ke Driver ${selectedDriver.name} (${selectedDriver.nopol}).`,
-      [
-        {
-          text: `Lihat di Order ${category}`,
-          onPress: () => {
-            router.replace({
-              pathname: targetOrderRoute as never,
-              params: {
-                assignedOrderCode: orderCode,
-                assignedDriver: selectedDriver.name,
-                assignedNopol: selectedDriver.nopol,
-                bidPrice: String(numericBid),
-              },
-            } as never);
-          },
-        },
-      ]
-    );
   };
 
   return (
@@ -233,30 +133,8 @@ export default function BiddingSubmitScreen() {
             </View>
 
             <View style={styles.card}>
-              <Text style={styles.fieldLabel}>Assign ke Driver (Jika Deal)</Text>
-              {DRIVER_OPTIONS.map((driver) => {
-                const isSelected = driver.id === selectedDriver.id;
-                return (
-                  <TouchableOpacity
-                    key={driver.id}
-                    style={[styles.driverCard, isSelected && styles.driverCardSelected]}
-                    activeOpacity={0.85}
-                    onPress={() => setSelectedDriverId(driver.id)}
-                  >
-                    <View>
-                      <Text style={styles.driverName}>{driver.name}</Text>
-                      <Text style={styles.driverSub}>
-                        {driver.truckType} • Plat: {driver.nopol} • {driver.phone}
-                      </Text>
-                    </View>
-                    <MaterialCommunityIcons
-                      name={isSelected ? 'radiobox-marked' : 'radiobox-blank'}
-                      size={22}
-                      color={isSelected ? '#0284C7' : '#94A3B8'}
-                    />
-                  </TouchableOpacity>
-                );
-              })}
+              <Text style={styles.fieldLabel}>Penugasan Driver</Text>
+              <Text style={styles.metaText}>Driver baru dapat dipilih setelah penawaran disetujui dan deal dibuat.</Text>
 
               <Text style={[styles.fieldLabel, styles.noteLabel]}>
                 Catatan Penawaran (Opsional)
@@ -280,7 +158,7 @@ export default function BiddingSubmitScreen() {
               <Text style={styles.submitButtonText}>
                 {isSubmitting
                   ? 'Mengirim Penawaran...'
-                  : `Kirim Penawaran & Masuk ke Order ${category}`}
+                  : `Kirim Penawaran`}
               </Text>
             </TouchableOpacity>
           </ScrollView>

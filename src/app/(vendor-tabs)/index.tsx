@@ -3,8 +3,6 @@ import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import {
-  Alert,
-  Dimensions,
   ImageBackground,
   Linking,
   Modal,
@@ -13,16 +11,12 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  Vibration,
   View,
 } from 'react-native';
-import { LineChart } from 'react-native-chart-kit';
 import { styles } from '../../styles/vendor/index.styles';
-
-// GANTI URL API DI SINI
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://api.xpdc-logistik.com/v1';
-
-const screenWidth = Dimensions.get('window').width;
+import { apiRequest, clearAuthToken } from '../../services/mitra-api';
+import { SkeletonBlock } from '../../components/skeleton-block';
+import { useAppAlert } from '../../components/app-alert-provider';
 
 const soundList = [
   'Bel Nyaring (XPDC Default)',
@@ -33,26 +27,23 @@ const soundList = [
 
 export default function VendorDashboard() {
   const router = useRouter();
+  const showAlert = useAppAlert();
 
-  let vendorName = 'PT Maju Jaya Logistik';
-  try {
-    const saved = localStorage?.getItem('vendorName');
-    if (saved) vendorName = saved;
-  } catch {}
+  const [vendorName, setVendorName] = useState('Mitra XPDC');
 
   const [statsData, setStatsData] = useState({
     orderAktif: 0,
     kontrakFTL: 0,
     saldo: 'Rp 0',
-    transporter: 24,
+    transporter: 0,
   });
+  const [isLoadingDashboard, setIsLoadingDashboard] = useState(true);
 
   const [notifModalVisible, setNotifModalVisible] = useState(false);
   const [profileModalVisible, setProfileModalVisible] = useState(false);
   const [modalView, setModalView] = useState<
     'main' | 'notif-settings' | 'sound-picker' | 'security-settings' | 'legal-settings'
   >('main');
-  const [activityModalVisible, setActivityModalVisible] = useState(false);
 
   const [selectedSound, setSelectedSound] = useState('Suara Klakson Truk');
   const [pushOrderFtl, setPushOrderFtl] = useState(true);
@@ -64,87 +55,49 @@ export default function VendorDashboard() {
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const [legalDocs, setLegalDocs] = useState({
-    nibNumber: '9120001234567',
-    nibStatus: 'Valid',
-    npwpNumber: '01.234.567.8-901.000',
-    npwpStatus: 'Valid',
-    bankName: 'BCA',
-    bankAccount: '1234567890',
-    bankStatus: 'Aktif',
+    nibNumber: '', nibStatus: '', npwpNumber: '', npwpStatus: '',
+    bankName: '', bankAccount: '', bankStatus: '',
   });
   const [isLoadingLegal, setIsLoadingLegal] = useState(false);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setStatsData({ orderAktif: 12, kontrakFTL: 4, saldo: 'Rp 4.5M', transporter: 24 });
-    }, 800);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // ENDPOINT DOKUMEN LEGALITAS VENDOR
-  useEffect(() => {
-    const fetchLegalDocsFromApi = async () => {
-      setIsLoadingLegal(true);
+    let active = true;
+    const loadDashboard = async () => {
       try {
-        const response = await fetch(`${API_URL}/vendor/legal-documents`, {
-          method: 'GET',
-          headers: {
-            Authorization: 'Bearer TOKEN_AUTH_VENDOR',
-            'Content-Type': 'application/json',
-          },
+        const [dashboard, profile] = await Promise.all([
+          apiRequest<{ stats: { order_aktif: number; kontrak_ftl: number; saldo_aktif: number; transporter: number } }>('vendor/dashboard'),
+          apiRequest<{ profile: { name: string; email: string } }>('vendor/profile'),
+        ]);
+        if (!active) return;
+        setStatsData({
+          orderAktif: Number(dashboard.stats?.order_aktif || 0),
+          kontrakFTL: Number(dashboard.stats?.kontrak_ftl || 0),
+          saldo: `Rp ${Number(dashboard.stats?.saldo_aktif || 0).toLocaleString('id-ID')}`,
+          transporter: Number(dashboard.stats?.transporter || 0),
         });
-
-        const result = await response.json();
-
-        if (result.success && result.data) {
-          setLegalDocs({
-            nibNumber: result.data.nib_number,
-            nibStatus: result.data.nib_status,
-            npwpNumber: result.data.npwp_number,
-            npwpStatus: result.data.npwp_status,
-            bankName: result.data.bank_name,
-            bankAccount: result.data.bank_account,
-            bankStatus: result.data.bank_status,
-          });
-        }
+        if (profile.profile?.name) setVendorName(profile.profile.name);
       } catch (error) {
-        console.log('Gagal memuat data dari API XPDC:', error);
+        console.warn('Gagal memuat data dashboard mitra:', error);
       } finally {
-        setIsLoadingLegal(false);
+        if (active) setIsLoadingDashboard(false);
       }
     };
-
-    fetchLegalDocsFromApi();
+    void loadDashboard();
+    return () => { active = false; };
   }, []);
 
-  const handleLogout = () => {
-    setProfileModalVisible(false);
-    Alert.alert(
-      'Konfirmasi Keluar',
-      'Apakah Anda yakin ingin keluar dari akun mitra vendor?',
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Keluar',
-          style: 'destructive',
-          onPress: () => {
-            router.replace('/login');
-          },
-        },
-      ]
-    );
-  };
-
-  const playNotificationSound = (soundName: string) => {
-    setSelectedSound(soundName);
-    if (soundName === 'Suara Klakson Truk') {
-      Vibration.vibrate([0, 400, 150, 400]);
-    } else if (soundName === 'Bel Nyaring (XPDC Default)') {
-      Vibration.vibrate([0, 150, 100, 150]);
-    } else if (soundName === 'Chime Lembut') {
-      Vibration.vibrate(100);
-    } else {
-      Vibration.vibrate(50);
+  const fetchLegalDocsFromApi = async () => {
+    try {
+      const legal = await apiRequest<{ nib_number: string | null; nib_status: string | null; npwp_number: string | null; npwp_status: string | null; bank_name: string | null; bank_account: string | null; bank_status: string | null }>('vendor/legal-documents');
+      setLegalDocs({
+        nibNumber: legal.nib_number || '', nibStatus: legal.nib_status || '',
+        npwpNumber: legal.npwp_number || '', npwpStatus: legal.npwp_status || '',
+        bankName: legal.bank_name || '', bankAccount: legal.bank_account || '', bankStatus: legal.bank_status || '',
+      });
+    } catch (error) {
+      console.warn('Gagal memuat dokumen legalitas mitra:', error);
+    } finally {
+      setIsLoadingLegal(false);
     }
   };
 
@@ -176,27 +129,39 @@ export default function VendorDashboard() {
         await Linking.openURL(waWebUrl);
       }
     } catch {
-      Alert.alert(
+      showAlert(
         'Tidak Dapat Membuka WhatsApp',
         'Silakan hubungi nomor WhatsApp support kami di 08116112607.'
       );
     }
   };
 
+  const handleLogout = async () => {
+    try {
+      await apiRequest('auth/logout', { method: 'POST' });
+    } catch (error) {
+      console.warn('Gagal mengakhiri sesi di server:', error);
+    } finally {
+      await clearAuthToken();
+      setProfileModalVisible(false);
+      router.replace('/(auth)/login' as any);
+    }
+  };
+
   const handleSavePassword = () => {
     if (!oldPassword || !newPassword || !confirmPassword) {
-      Alert.alert('Perhatian', 'Lengkapi semua kolom sandi terlebih dahulu.');
+      showAlert('Perhatian', 'Lengkapi semua kolom sandi terlebih dahulu.');
       return;
     }
     if (newPassword !== confirmPassword) {
-      Alert.alert('Gagal', 'Konfirmasi sandi baru tidak cocok.');
+      showAlert('Gagal', 'Konfirmasi sandi baru tidak cocok.');
       return;
     }
     setOldPassword('');
     setNewPassword('');
     setConfirmPassword('');
     setModalView('main');
-    Alert.alert('Berhasil', 'Kata sandi berhasil diperbarui.');
+    showAlert('Belum tersedia', 'Endpoint perubahan kata sandi belum tersedia. Kata sandi tidak diubah.');
   };
 
   return (
@@ -216,9 +181,6 @@ export default function VendorDashboard() {
                 onPress={() => setNotifModalVisible(true)}
               >
                 <MaterialCommunityIcons name="bell-outline" size={22} color="#0284C7" />
-                <View style={styles.notifBadge}>
-                  <Text style={styles.notifBadgeText}>2</Text>
-                </View>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -236,8 +198,7 @@ export default function VendorDashboard() {
 
           <View style={styles.greetingSection}>
             <Text style={styles.greetingText}>Halo, Bapak/Ibu 👋🏻</Text>
-            <Text style={styles.vendorNameLine1}>PT MAJU JAYA</Text>
-            <Text style={styles.vendorNameLine2}>LOGISTIK</Text>
+            <Text style={styles.vendorNameLine1}>{vendorName.toUpperCase()}</Text>
             <Text style={styles.subtitle}>
               selamat datang di aplikasi{'\n'}mitra vendor xpdc
             </Text>
@@ -253,7 +214,11 @@ export default function VendorDashboard() {
             <View style={[styles.statIconBox, styles.statIconBlue]}>
               <MaterialCommunityIcons name="shopping" size={20} color="#FFF" />
             </View>
-            <Text style={styles.statValue}>{statsData.orderAktif}</Text>
+            {isLoadingDashboard ? (
+              <SkeletonBlock style={{ width: 36, height: 22, marginVertical: 2 }} />
+            ) : (
+              <Text style={styles.statValue}>{statsData.orderAktif}</Text>
+            )}
             <Text style={styles.statLabel}>Order Aktif</Text>
           </TouchableOpacity>
 
@@ -265,7 +230,11 @@ export default function VendorDashboard() {
             <View style={[styles.statIconBox, styles.statIconPurple]}>
               <MaterialCommunityIcons name="handshake" size={20} color="#FFF" />
             </View>
-            <Text style={styles.statValue}>{statsData.kontrakFTL}</Text>
+            {isLoadingDashboard ? (
+              <SkeletonBlock style={{ width: 36, height: 22, marginVertical: 2 }} />
+            ) : (
+              <Text style={styles.statValue}>{statsData.kontrakFTL}</Text>
+            )}
             <Text style={styles.statLabel}>Kontrak FTL</Text>
           </TouchableOpacity>
 
@@ -277,7 +246,11 @@ export default function VendorDashboard() {
             <View style={[styles.statIconBox, styles.statIconGreen]}>
               <MaterialCommunityIcons name="wallet" size={20} color="#FFF" />
             </View>
-            <Text style={[styles.statValue, styles.statValueSmall]}>{statsData.saldo}</Text>
+            {isLoadingDashboard ? (
+              <SkeletonBlock style={{ width: 56, height: 18, marginVertical: 4 }} />
+            ) : (
+              <Text style={[styles.statValue, styles.statValueSmall]}>{statsData.saldo}</Text>
+            )}
             <Text style={styles.statLabel}>Saldo Aktif</Text>
           </TouchableOpacity>
 
@@ -289,7 +262,11 @@ export default function VendorDashboard() {
             <View style={[styles.statIconBox, styles.statIconYellow]}>
               <MaterialCommunityIcons name="truck-fast" size={20} color="#FFF" />
             </View>
-            <Text style={styles.statValue}>{statsData.transporter}</Text>
+            {isLoadingDashboard ? (
+              <SkeletonBlock style={{ width: 36, height: 22, marginVertical: 2 }} />
+            ) : (
+              <Text style={styles.statValue}>{statsData.transporter}</Text>
+            )}
             <Text style={styles.statLabel}>Transporter</Text>
           </TouchableOpacity>
         </View>
@@ -301,91 +278,33 @@ export default function VendorDashboard() {
                 <MaterialCommunityIcons name="star" size={22} color="#3B82F6" />
                 <Text style={styles.sectionTitleText}>Performa Anda</Text>
               </View>
-              <View style={styles.dropdownPill}>
-                <Text style={styles.dropdownText}>7 Hari</Text>
-                <MaterialCommunityIcons name="chevron-down" size={16} color="#64748B" />
-              </View>
             </View>
-
-            <View style={styles.perfRow}>
-              <View style={styles.perfBox}>
-                <View style={styles.perfBoxHeader}>
-                  <MaterialCommunityIcons name="star" size={18} color="#F59E0B" />
-                  <Text style={styles.perfBoxLabel}>Rating Vendor</Text>
+            <View style={styles.chartContainer}>
+              <View style={styles.chartPlotRow}>
+                <View style={styles.chartYAxis}>
+                  {['100', '75', '50', '25', '0'].map((value) => (
+                    <Text key={value} style={styles.chartAxisLabel}>
+                      {value}
+                    </Text>
+                  ))}
                 </View>
-                <View style={styles.perfValueRow}>
-                  <Text style={styles.perfValueLarge}>4.8</Text>
-                  <Text style={styles.perfValueSub}>/ 5</Text>
-                </View>
-                <View style={styles.starRow}>
-                  <MaterialCommunityIcons name="star" size={14} color="#F59E0B" />
-                  <MaterialCommunityIcons name="star" size={14} color="#F59E0B" />
-                  <MaterialCommunityIcons name="star" size={14} color="#F59E0B" />
-                  <MaterialCommunityIcons name="star" size={14} color="#F59E0B" />
-                  <MaterialCommunityIcons name="star-half-full" size={14} color="#F59E0B" />
-                </View>
-                <Text style={styles.perfSubTextGreen}>↑ 0.1 dari minggu lalu</Text>
-              </View>
-
-              <View style={styles.perfBox}>
-                <View style={styles.perfBoxHeader}>
-                  <MaterialCommunityIcons name="clock-outline" size={18} color="#0284C7" />
-                  <Text style={styles.perfBoxLabel}>On Time Delivery</Text>
-                </View>
-                <View style={styles.perfDeliveryRow}>
-                  <View>
-                    <Text style={styles.perfValueLarge}>98%</Text>
-                    <Text style={styles.perfSubTextGreen}>↑ 2%</Text>
-                    <Text style={styles.perfDeliveryNote}>2% dari minggu lalu</Text>
+                <View style={styles.chartPlot}>
+                  {[0, 1, 2, 3, 4].map((line) => (
+                    <View key={line} style={styles.chartGridLine} />
+                  ))}
+                  <View pointerEvents="none" style={styles.chartEmptyMessage}>
+                    <Text style={styles.chartEmptyText}>Belum ada data performa</Text>
                   </View>
-                  <View style={styles.perfCircleRing} />
                 </View>
               </View>
-            </View>
-
-            <View style={styles.legendRow}>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: '#3B82F6' }]} />
-                <Text style={styles.legendText}>Rating Vendor</Text>
-              </View>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: '#10B981' }]} />
-                <Text style={styles.legendText}>On Time Delivery</Text>
+              <View style={styles.chartXAxis}>
+                {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((day) => (
+                  <Text key={day} style={styles.chartAxisLabel}>
+                    {day}
+                  </Text>
+                ))}
               </View>
             </View>
-
-            <LineChart
-              data={{
-                labels: ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'],
-                datasets: [
-                  {
-                    data: [58, 75, 68, 78, 85, 88, 90],
-                    color: () => '#3B82F6',
-                    strokeWidth: 2.5,
-                  },
-                  {
-                    data: [72, 85, 80, 89, 94, 91, 98],
-                    color: () => '#10B981',
-                    strokeWidth: 2.5,
-                  },
-                ],
-              }}
-              width={screenWidth - 64}
-              height={170}
-              chartConfig={{
-                backgroundColor: '#FFF',
-                backgroundGradientFrom: '#FFF',
-                backgroundGradientTo: '#FFF',
-                decimalPlaces: 0,
-                color: () => '#CBD5E1',
-                labelColor: () => '#64748B',
-                propsForDots: { r: '3.5', strokeWidth: '1.5', stroke: '#FFF' },
-              }}
-              bezier
-              withInnerLines={true}
-              withOuterLines={false}
-              style={styles.lineChartStyle}
-            />
           </View>
         </View>
 
@@ -396,59 +315,8 @@ export default function VendorDashboard() {
                 <MaterialCommunityIcons name="text-box-outline" size={22} color="#3B82F6" />
                 <Text style={styles.sectionTitleText}>Ringkasan Aktivitas</Text>
               </View>
-              <TouchableOpacity style={styles.seeAllRow} onPress={() => setActivityModalVisible(true)}>
-                <Text style={styles.seeAllText}>Lihat Semua</Text>
-                <MaterialCommunityIcons name="arrow-right" size={14} color="#3B82F6" />
-              </TouchableOpacity>
             </View>
-
-            <TouchableOpacity activeOpacity={0.7} onPress={() => router.push('/(vendor-tabs)/orders')}>
-              <View style={styles.activityRow}>
-                <View style={[styles.activityIconCircle, { backgroundColor: '#E0F2FE' }]}>
-                  <MaterialCommunityIcons name="file-document-outline" size={20} color="#0284C7" />
-                </View>
-                <View style={styles.activityInfo}>
-                  <Text style={styles.activityTitle}>Order Baru #XPDC-20261104-001</Text>
-                  <Text style={styles.activityTime}>04 Nov 2026 • 14:30 WIB</Text>
-                </View>
-                <View style={[styles.statusTag, { backgroundColor: '#E0F2FE' }]}>
-                  <Text style={[styles.statusTagText, { color: '#0284C7' }]}>Dalam Proses</Text>
-                </View>
-              </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => router.push('/(vendor-tabs)/profil?tab=kontrak')}
-            >
-              <View style={styles.activityRow}>
-                <View style={[styles.activityIconCircle, { backgroundColor: '#DCFCE7' }]}>
-                  <MaterialCommunityIcons name="check-circle-outline" size={20} color="#16A34A" />
-                </View>
-                <View style={styles.activityInfo}>
-                  <Text style={styles.activityTitle}>Kontrak FTL Disetujui</Text>
-                  <Text style={styles.activityTime}>03 Nov 2026 • 16:20 WIB</Text>
-                </View>
-                <View style={[styles.statusTag, { backgroundColor: '#DCFCE7' }]}>
-                  <Text style={[styles.statusTagText, { color: '#16A34A' }]}>Aktif</Text>
-                </View>
-              </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity activeOpacity={0.7} onPress={() => router.push('/rincian-saldo')}>
-              <View style={[styles.activityRow, styles.activityRowNoBorder]}>
-                <View style={[styles.activityIconCircle, { backgroundColor: '#F3E8FF' }]}>
-                  <MaterialCommunityIcons name="wallet-outline" size={20} color="#9333EA" />
-                </View>
-                <View style={styles.activityInfo}>
-                  <Text style={styles.activityTitle}>Saldo Bertambah</Text>
-                  <Text style={styles.activityTime}>02 Nov 2026 • 11:15 WIB</Text>
-                </View>
-                <View style={[styles.statusTag, { backgroundColor: '#F3E8FF' }]}>
-                  <Text style={[styles.statusTagText, { color: '#9333EA' }]}>+ Rp 2.000.000</Text>
-                </View>
-              </View>
-            </TouchableOpacity>
+            <Text style={styles.activityTime}>Aktivitas belum tersedia dari API.</Text>
           </View>
         </View>
 
@@ -477,120 +345,17 @@ export default function VendorDashboard() {
         </View>
       </ScrollView>
 
-      <Modal visible={activityModalVisible} transparent animationType="slide">
-        <View style={styles.modalOverlayBottom}>
-          <View style={styles.modalContainerBottom}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle}>Semua Ringkasan Aktivitas</Text>
-              <TouchableOpacity onPress={() => setActivityModalVisible(false)}>
-                <MaterialCommunityIcons name="close" size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScrollMax}>
-              <TouchableOpacity
-                style={styles.docCardItem}
-                activeOpacity={0.7}
-                onPress={() => {
-                  setActivityModalVisible(false);
-                  router.push('/(vendor-tabs)/orders');
-                }}
-              >
-                <View style={[styles.docIconBox, { backgroundColor: '#E0F2FE' }]}>
-                  <MaterialCommunityIcons name="file-document-outline" size={20} color="#0284C7" />
-                </View>
-                <View style={styles.docInfoFlex}>
-                  <Text style={styles.docInfoTitle}>Order Baru #XPDC-20261104-001</Text>
-                  <Text style={styles.docInfoSub}>04 Nov 2026 • Status: Dalam Proses (Mid Mile)</Text>
-                </View>
-                <MaterialCommunityIcons name="chevron-right" size={18} color="#94A3B8" />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.docCardItem}
-                activeOpacity={0.7}
-                onPress={() => {
-                  setActivityModalVisible(false);
-                  router.push('/(vendor-tabs)/profil?tab=kontrak');
-                }}
-              >
-                <View style={[styles.docIconBox, { backgroundColor: '#DCFCE7' }]}>
-                  <MaterialCommunityIcons name="check-circle-outline" size={20} color="#16A34A" />
-                </View>
-                <View style={styles.docInfoFlex}>
-                  <Text style={styles.docInfoTitle}>Kontrak FTL Disetujui</Text>
-                  <Text style={styles.docInfoSub}>03 Nov 2026 • Status: Aktif</Text>
-                </View>
-                <MaterialCommunityIcons name="chevron-right" size={18} color="#94A3B8" />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.docCardItem}
-                activeOpacity={0.7}
-                onPress={() => {
-                  setActivityModalVisible(false);
-                  router.push('/rincian-saldo');
-                }}
-              >
-                <View style={[styles.docIconBox, { backgroundColor: '#F3E8FF' }]}>
-                  <MaterialCommunityIcons name="wallet-outline" size={20} color="#9333EA" />
-                </View>
-                <View style={styles.docInfoFlex}>
-                  <Text style={styles.docInfoTitle}>Saldo Bertambah (+ Rp 2.000.000)</Text>
-                  <Text style={styles.docInfoSub}>02 Nov 2026 • Mutasi Dompet Vendor</Text>
-                </View>
-                <MaterialCommunityIcons name="chevron-right" size={18} color="#94A3B8" />
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
 
       <Modal visible={notifModalVisible} transparent animationType="fade">
         <View style={styles.modalOverlayCenter}>
           <View style={styles.modalContainerCenter}>
             <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle}>Notifikasi Order Masuk</Text>
+              <Text style={styles.modalTitle}>Notifikasi</Text>
               <TouchableOpacity onPress={() => setNotifModalVisible(false)}>
                 <MaterialCommunityIcons name="close" size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
-
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <TouchableOpacity
-                style={styles.notifBoxBlue}
-                onPress={() => {
-                  setNotifModalVisible(false);
-                  router.push('/(vendor-tabs)/orders');
-                }}
-              >
-                <View style={styles.notifHeaderSub}>
-                  <Text style={styles.notifTitleBlue}>Order FTL Baru 🚛</Text>
-                  <Text style={styles.notifTimeText}>Barusan</Text>
-                </View>
-                <Text style={styles.notifMainTitle}>Jakarta → Surabaya (Fuso Bak)</Text>
-                <Text style={styles.notifDescText}>
-                  XPDC mengirimkan penugasan muatan baru untuk Anda.
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.notifBoxGreen}
-                onPress={() => {
-                  setNotifModalVisible(false);
-                  router.push('/(vendor-tabs)/orders');
-                }}
-              >
-                <View style={styles.notifHeaderSub}>
-                  <Text style={styles.notifTitleGreen}>Order Reguler Baru 📦</Text>
-                  <Text style={styles.notifTimeText}>2 jam lalu</Text>
-                </View>
-                <Text style={styles.notifMainTitle}>Bandung → Semarang (CDD Box)</Text>
-                <Text style={styles.notifDescText}>
-                  Muatan reguler telah disetujui oleh sistem pusat.
-                </Text>
-              </TouchableOpacity>
-            </ScrollView>
+            <Text style={styles.activityTime}>Endpoint notifikasi belum tersedia.</Text>
           </View>
         </View>
       </Modal>
@@ -733,7 +498,7 @@ export default function VendorDashboard() {
                   style={styles.primaryButton}
                   onPress={() => {
                     setProfileModalVisible(false);
-                    Alert.alert('Berhasil', 'Pengaturan disimpan.');
+                    showAlert('Belum tersedia', 'Preferensi notifikasi belum disimpan ke server.');
                   }}
                 >
                   <Text style={styles.primaryButtonText}>Simpan Pengaturan</Text>
@@ -761,7 +526,7 @@ export default function VendorDashboard() {
                     <TouchableOpacity
                       key={sound}
                       style={styles.modalMenuItem}
-                      onPress={() => playNotificationSound(sound)}
+                      onPress={() => setSelectedSound(sound)}
                     >
                       <Text
                         style={[

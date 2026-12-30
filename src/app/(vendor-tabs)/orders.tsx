@@ -1,14 +1,14 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useState } from 'react';
 import { ImageBackground, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { styles } from '../../styles/vendor/orders.styles';
-
-// GANTI URL API DI SINI
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://api.xpdc-logistik.com/v1';
+import { SkeletonBlock } from '../../components/skeleton-block';
 
 export default function OrderScreen() {
   const router = useRouter();
+  const [isLoading, setIsLoading] = useState(true);
 
   const handleOpenCategory = (category: 'midmile' | 'firstmile' | 'lastmile') => {
     if (category === 'midmile') {
@@ -28,10 +28,36 @@ export default function OrderScreen() {
     >
       <StatusBar style="dark" />
       <ScrollView
+        onLayout={() => setIsLoading(false)}
         showsVerticalScrollIndicator={false}
         bounces={false}
         contentContainerStyle={styles.scrollContent}
       >
+        {isLoading ? (
+          <View style={{ gap: 16 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 }}>
+              <SkeletonBlock style={{ width: 56, height: 56, borderRadius: 16 }} />
+              <View style={{ flex: 1, gap: 8 }}>
+                <SkeletonBlock style={{ width: '42%', height: 24 }} />
+                <SkeletonBlock style={{ width: '82%', height: 14 }} />
+              </View>
+            </View>
+            {[0, 1, 2].map((item) => (
+              <View
+                key={item}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, backgroundColor: '#FFFFFF', borderRadius: 16 }}
+              >
+                <SkeletonBlock style={{ width: 48, height: 48, borderRadius: 24 }} />
+                <View style={{ flex: 1, gap: 8 }}>
+                  <SkeletonBlock style={{ width: '62%', height: 16 }} />
+                  <SkeletonBlock style={{ width: '84%', height: 12 }} />
+                </View>
+                <SkeletonBlock style={{ width: 24, height: 24, borderRadius: 12 }} />
+              </View>
+            ))}
+          </View>
+        ) : (
+          <>
         <View style={styles.headerContentRow}>
           <View style={styles.headerTextContainer}>
             <View style={styles.iconBoxLarge}>
@@ -117,6 +143,8 @@ export default function OrderScreen() {
             </View>
           </TouchableOpacity>
         </View>
+          </>
+        )}
       </ScrollView>
     </ImageBackground>
   );

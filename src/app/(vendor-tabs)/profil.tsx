@@ -3,7 +3,6 @@ import { useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import {
-  Alert,
   Image,
   ImageBackground,
   Linking,
@@ -15,9 +14,9 @@ import {
   View,
 } from 'react-native';
 import { styles } from '../../styles/vendor/profil.styles';
-
-// GANTI URL API DI SINI
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://api.xpdc-logistik.com/v1';
+import { apiRequest } from '../../services/mitra-api';
+import { SkeletonBlock } from '../../components/skeleton-block';
+import { useAppAlert } from '../../components/app-alert-provider';
 
 interface LegalDocumentItem {
   id: string;
@@ -126,6 +125,13 @@ interface DriverItem {
   selfieKtpPdfUrl?: string;
 }
 
+const getDriverText = (value: unknown) => {
+  if (typeof value !== 'string') return '';
+
+  const text = value.trim();
+  return /^(https?:\/\/|file:\/\/|content:\/\/)/i.test(text) ? '' : text;
+};
+
 const SERVICE_OPTIONS: XpdcServiceOption[] = [
   'FTL - Direct',
   'FTL - Distribusi',
@@ -160,158 +166,33 @@ const DRIVER_STATUS_OPTIONS: ('Semua' | 'Aktif' | 'Bertugas' | 'Nonaktif')[] = [
 ];
 
 const INITIAL_PROFILE: VendorProfileData = {
-  companyName: 'PT Logistik Amanah',
-  roleLabel: 'Vendor Mitra XPDC',
-  picName: 'Hendra Wijaya (Direktur Operasional)',
-  address: 'Jl. Industri Raya Blok C No. 18, Tangerang, Banten',
-  npwp: '02.456.789.1-416.000',
-  email: 'vendor@logistik.com',
-  phone: '08123456789',
-  legalDocuments: [
-    {
-      id: 'leg-nib',
-      docLabel: 'NIB (Nomor Induk Berusaha)',
-      docNumber: '9120004819203',
-      status: 'Terverifikasi',
-      pdfFileName: 'NIB_PT_Logistik_Amanah.pdf',
-    },
-    {
-      id: 'leg-akta',
-      docLabel: 'Akta Pendirian & SK Kemenkumham',
-      docNumber: 'AHU-0041928.AH.01.01.2022',
-      status: 'Terverifikasi',
-      pdfFileName: 'Akta_Kemenkumham_PT_Logistik_Amanah.pdf',
-    },
-    {
-      id: 'leg-izin',
-      docLabel: 'SIUP / Izin Operasional Angkutan Barang',
-      docNumber: 'IOA-XPDC-2026-884',
-      status: 'Menunggu API',
-      pdfFileName: 'Izin_Operasional_Angkutan_XPDC.pdf',
-    },
-  ],
+  companyName: '', roleLabel: 'Vendor Mitra XPDC', picName: '-', address: '-', npwp: '',
+  email: '', phone: '', legalDocuments: [],
 };
 
-const INITIAL_CONTRACTS: ContractItem[] = [
-  {
-    id: 'ctr-1',
-    contractNumber: 'KTR-XPDC-2026-001',
-    title: 'Kontrak Logistik FTL - Direct Batch 1',
-    partnerName: 'PT Xentra Platform Digital Cargo',
-    serviceType: 'FTL - Direct',
-    fleetUnit: 'FUSO BOX',
-    routeArea: 'Jabodetabek - Jawa Barat - Jawa Tengah',
-    startDate: '01 Jan 2026',
-    endDate: '31 Des 2026',
-    status: 'Aktif',
-    notes: 'Pengiriman langsung satu armada ke tujuan dengan SLA tepat waktu dan POD lengkap.',
-    pdfFileName: 'Kontrak_FTL_Direct_Batch_1_XPDC.pdf',
-  },
-  {
-    id: 'ctr-2',
-    contractNumber: 'KTR-XPDC-2026-002',
-    title: 'Kontrak Distribusi Lintas Jawa',
-    partnerName: 'PT Xentra Platform Digital Cargo',
-    serviceType: 'FTL - Distribusi',
-    fleetUnit: 'TRONTON WINGBOX',
-    routeArea: 'Lintas Jawa (Jakarta - Semarang - Surabaya)',
-    startDate: '15 Jan 2026',
-    endDate: '31 Jan 2027',
-    status: 'Aktif',
-    notes: 'Mencakup pengiriman distribusi terjadwal dan pemantauan armada aktif di jalur utama.',
-    pdfFileName: 'Kontrak_FTL_Distribusi_Lintas_Jawa_XPDC.pdf',
-  },
-];
-
-const INITIAL_VEHICLES: VehicleItem[] = [
-  {
-    id: 'veh-1',
-    truckType: 'FUSO BOX',
-    plateNumber: 'B 9120 KXP',
-    kirNumber: 'KIR-JKT-88210',
-    stnkNumber: 'STNK-449102-A',
-    odometerKm: '48.250 km',
-    unitCount: 14,
-    status: 'Siap Operasional',
-    photos: {
-      front: '',
-      back: '',
-      left: '',
-      right: '',
-      kir: '',
-      stnk: '',
-    },
-    docsPdf: {
-      kirPdfFileName: 'KIR_B9120KXP.pdf',
-      stnkPdfFileName: 'STNK_B9120KXP.pdf',
-    },
-  },
-  {
-    id: 'veh-2',
-    truckType: 'CDD BOX',
-    plateNumber: 'B 8451 VXP',
-    kirNumber: 'KIR-BKS-55192',
-    stnkNumber: 'STNK-772310-B',
-    odometerKm: '63.900 km',
-    unitCount: 10,
-    status: 'Beroperasi di Jalan',
-    photos: {
-      front: '',
-      back: '',
-      left: '',
-      right: '',
-      kir: '',
-      stnk: '',
-    },
-    docsPdf: {
-      kirPdfFileName: 'KIR_B8451VXP.pdf',
-      stnkPdfFileName: 'STNK_B8451VXP.pdf',
-    },
-  },
-];
-
-const INITIAL_DRIVERS: DriverItem[] = [
-  {
-    id: 'drv-1',
-    name: 'Budi Santoso',
-    type: 'lintas',
-    nik: '3275011208880001',
-    phone: '08198765432',
-    areaOrRoute: 'Jawa - Sumatra',
-    status: 'Aktif',
-    simNumber: '880192837465',
-    simType: 'SIM B2 Umum',
-    simExpiry: '12 Agu 2028',
-    emergencyContactName: 'Siti Aminah',
-    emergencyContactPhone: '081344556677',
-    ktpPhoto: '',
-    simPhoto: '',
-    selfieKtpPhoto: '',
-    ktpPdfFileName: 'KTP_Budi_Santoso.pdf',
-    simPdfFileName: 'SIM_Budi_Santoso.pdf',
-    selfieKtpPdfFileName: 'Selfie_KTP_Budi_Santoso.pdf',
-  },
-  {
-    id: 'drv-2',
-    name: 'Ahmad Fauzi',
-    type: 'intercity',
-    nik: '3671022405920004',
-    phone: '08129876543',
-    areaOrRoute: 'Jabodetabek',
-    status: 'Bertugas',
-    simNumber: '991827364510',
-    simType: 'SIM B1 Umum',
-    simExpiry: '20 Mei 2027',
-    emergencyContactName: 'Rina Fauzi',
-    emergencyContactPhone: '085677889900',
-    ktpPhoto: '',
-    simPhoto: '',
-    selfieKtpPhoto: '',
-    ktpPdfFileName: 'KTP_Ahmad_Fauzi.pdf',
-    simPdfFileName: 'SIM_Ahmad_Fauzi.pdf',
-    selfieKtpPdfFileName: 'Selfie_KTP_Ahmad_Fauzi.pdf',
-  },
-];
+function ProfileLoadingSkeleton() {
+  return (
+    <View style={{ backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20, gap: 20 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <SkeletonBlock style={{ width: 56, height: 56, borderRadius: 28 }} />
+        <View style={{ flex: 1, gap: 8 }}>
+          <SkeletonBlock style={{ width: '68%', height: 18 }} />
+          <SkeletonBlock style={{ width: '42%', height: 14 }} />
+        </View>
+        <SkeletonBlock style={{ width: 76, height: 36, borderRadius: 10 }} />
+      </View>
+      {[0, 1, 2, 3, 4].map((item) => (
+        <View key={item} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <SkeletonBlock style={{ width: 36, height: 36, borderRadius: 10 }} />
+          <View style={{ flex: 1, gap: 8 }}>
+            <SkeletonBlock style={{ width: '40%', height: 12 }} />
+            <SkeletonBlock style={{ width: `${60 + (item % 3) * 10}%`, height: 16 }} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
 
 function isRenderableImageUri(uri: string) {
   const trimmed = uri.trim();
@@ -325,6 +206,7 @@ function isRenderableImageUri(uri: string) {
 }
 
 async function pickImageFromDevice(
+  showAlert: (title: string, message?: string) => void,
   title: string,
   onPicked: (uri: string) => void,
   preferCamera = false
@@ -336,7 +218,7 @@ async function pickImageFromDevice(
       : await ImagePicker.requestMediaLibraryPermissionsAsync();
 
     if (!permission.granted) {
-      Alert.alert(
+      showAlert(
         'Izin Diperlukan',
         preferCamera
           ? 'Izinkan akses kamera untuk mengambil foto.'
@@ -361,7 +243,7 @@ async function pickImageFromDevice(
       onPicked(result.assets[0].uri);
     }
   } catch {
-    Alert.alert(
+    showAlert(
       `Upload ${title}`,
       'Modul expo-image-picker belum terpasang atau kamu dapat menempelkan URL/path foto secara langsung pada kolom di bawah.'
     );
@@ -370,14 +252,17 @@ async function pickImageFromDevice(
 
 export default function ProfileScreen() {
   const params = useLocalSearchParams();
+  const showAlert = useAppAlert();
+  const initialTab = params.tab === 'kontrak' || params.tab === 'kendaraan' || params.tab === 'driver'
+    ? params.tab
+    : 'profile';
 
-  const [activeTab, setActiveTab] = useState<'profile' | 'kontrak' | 'kendaraan' | 'driver'>(
-    'profile'
-  );
+  const [activeTab, setActiveTab] = useState<'profile' | 'kontrak' | 'kendaraan' | 'driver'>(initialTab);
   const [driverSubTab, setDriverSubTab] = useState<'lintas' | 'intercity'>('lintas');
 
   // State Data Profil & Legalitas
   const [profile, setProfile] = useState<VendorProfileData>(INITIAL_PROFILE);
+  const [isLoadingProfile, setIsLoadingProfile] = useState(true);
   const [editProfileModal, setEditProfileModal] = useState(false);
   const [draftCompanyName, setDraftCompanyName] = useState(INITIAL_PROFILE.companyName);
   const [draftRoleLabel, setDraftRoleLabel] = useState(INITIAL_PROFILE.roleLabel);
@@ -391,7 +276,7 @@ export default function ProfileScreen() {
   );
 
   // State Kontrak FTL
-  const [contracts] = useState<ContractItem[]>(INITIAL_CONTRACTS);
+  const [contracts, setContracts] = useState<ContractItem[]>([]);
   const [expandedContractIds, setExpandedContractIds] = useState<Record<string, boolean>>({
     'ctr-1': true,
   });
@@ -402,7 +287,7 @@ export default function ProfileScreen() {
   );
 
   // State Data Kendaraan (tanpa Nama Armada)
-  const [vehicles, setVehicles] = useState<VehicleItem[]>(INITIAL_VEHICLES);
+  const [vehicles, setVehicles] = useState<VehicleItem[]>([]);
   const [expandedVehicleIds, setExpandedVehicleIds] = useState<Record<string, boolean>>({
     'veh-1': true,
   });
@@ -436,7 +321,7 @@ export default function ProfileScreen() {
   const [stnkPdfUrl, setStnkPdfUrl] = useState('');
 
   // State Driver
-  const [drivers, setDrivers] = useState<DriverItem[]>(INITIAL_DRIVERS);
+  const [drivers, setDrivers] = useState<DriverItem[]>([]);
   const [expandedDriverIds, setExpandedDriverIds] = useState<Record<string, boolean>>({
     'drv-1': true,
   });
@@ -471,14 +356,88 @@ export default function ProfileScreen() {
   const [driverSelfieKtpPdfUrl, setDriverSelfieKtpPdfUrl] = useState('');
 
   useEffect(() => {
-    if (params.tab === 'kontrak') {
-      setActiveTab('kontrak');
-    } else if (params.tab === 'kendaraan') {
-      setActiveTab('kendaraan');
-    } else if (params.tab === 'driver') {
-      setActiveTab('driver');
+    const tab = params.tab;
+    if (tab === 'kontrak' || tab === 'kendaraan' || tab === 'driver') {
+      // Query parameters can change while this tab screen stays mounted.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setActiveTab(tab);
     }
   }, [params.tab]);
+
+  useEffect(() => {
+    let active = true;
+    const loadProfileData = async () => {
+      try {
+        const [profileResult, legalResult, contractResult, vehicleResult, driverResult] = await Promise.all([
+          apiRequest<{ profile: { name: string; email: string; phone: string } }>('vendor/profile'),
+          apiRequest<{ documents: Array<{ id: string; type: string; url: string; created_at?: string }> }>('vendor/legal-documents'),
+          apiRequest<Array<Record<string, unknown>>>('vendor/contracts'),
+          apiRequest<Array<Record<string, unknown>>>('vendor/vehicles'),
+          apiRequest<Array<Record<string, unknown>>>('vendor/drivers'),
+        ]);
+        if (!active) return;
+        const legalDocuments = (legalResult.documents || []).map((doc) => ({
+          id: String(doc.id),
+          docLabel: String(doc.type || 'Dokumen Legalitas'),
+          docNumber: '-',
+          status: 'Menunggu API' as const,
+          pdfFileName: String(doc.url || '').split('/').pop() || 'Dokumen',
+          pdfUrl: String(doc.url || '').startsWith('https://') ? String(doc.url) : undefined,
+        }));
+        setProfile({
+          companyName: profileResult.profile?.name || '', roleLabel: 'Vendor Mitra XPDC', picName: '-', address: '-',
+          npwp: '', email: profileResult.profile?.email || '', phone: profileResult.profile?.phone || '', legalDocuments,
+        });
+        setDraftCompanyName(profileResult.profile?.name || '');
+        setDraftEmail(profileResult.profile?.email || '');
+        setDraftPhone(profileResult.profile?.phone || '');
+        setDraftLegalDocs(legalDocuments);
+        setContracts((contractResult || []).map((item) => ({
+          id: String(item.id || ''), contractNumber: String(item.contractNumber || ''), title: String(item.title || 'Kontrak FTL'),
+          partnerName: String(item.partnerName || ''), serviceType: 'FTL - Direct', fleetUnit: 'FUSO BOX', routeArea: '-',
+          startDate: String(item.startDate || ''), endDate: String(item.endDate || ''),
+          status: item.status === 'Aktif' ? 'Aktif' : 'Berakhir', notes: String(item.notes || ''), pdfFileName: 'Dokumen kontrak',
+        })));
+        setVehicles((vehicleResult || []).map((item) => {
+          const photos = (item.photos || {}) as Record<string, string>;
+          const docs = (item.docs || {}) as Record<string, string>;
+          return {
+            id: String(item.id || ''), truckType: String(item.truckType || 'Kendaraan') as XpdcFleetUnitOption,
+            plateNumber: String(item.plateNumber || ''), kirNumber: String(item.kirNumber || ''), stnkNumber: String(item.stnkNumber || ''),
+            odometerKm: String(item.odometerKm || '0'), unitCount: Number(item.unitCount || 1),
+            status: String(item.status || '').toLowerCase().includes('jalan') ? 'Beroperasi di Jalan' : 'Siap Operasional',
+            photos: { front: photos.front || '', back: photos.back || '', left: photos.left || '', right: photos.right || '', kir: docs.kir || '', stnk: docs.stnk || '' },
+            docsPdf: { kirPdfFileName: 'KIR', kirPdfUrl: docs.kir?.startsWith('https://') ? docs.kir : undefined, stnkPdfFileName: 'STNK', stnkPdfUrl: docs.stnk?.startsWith('https://') ? docs.stnk : undefined },
+          };
+        }));
+        setDrivers((driverResult || []).map((item) => {
+          const docs = (item.documents || {}) as Record<string, string>;
+          const simTypeValue = getDriverText(item.simType ?? item.sim_type);
+          const simType = ['SIM A', 'SIM B1 Umum', 'SIM B2 Umum'].includes(simTypeValue)
+            ? simTypeValue as DriverItem['simType']
+            : 'SIM B1 Umum';
+
+          return {
+            id: String(item.id || ''), name: getDriverText(item.name), type: 'lintas', nik: getDriverText(item.nik), phone: getDriverText(item.phone),
+            areaOrRoute: getDriverText(item.areaOrRoute ?? item.area_or_route), status: item.status === 'Aktif' ? 'Aktif' : 'Nonaktif',
+            simNumber: getDriverText(item.simNumber ?? item.sim_number), simType, simExpiry: getDriverText(item.simExpiry ?? item.sim_expiry),
+            emergencyContactName: getDriverText(item.emergencyContactName ?? item.emergency_contact_name),
+            emergencyContactPhone: getDriverText(item.emergencyContactPhone ?? item.emergency_contact_phone),
+            ktpPhoto: docs.ktp || '', simPhoto: docs.sim || '', selfieKtpPhoto: docs.selfieKtp || '',
+            ktpPdfFileName: 'KTP', ktpPdfUrl: docs.ktp?.startsWith('https://') ? docs.ktp : undefined,
+            simPdfFileName: 'SIM', simPdfUrl: docs.sim?.startsWith('https://') ? docs.sim : undefined,
+            selfieKtpPdfFileName: 'Selfie KTP', selfieKtpPdfUrl: docs.selfieKtp?.startsWith('https://') ? docs.selfieKtp : undefined,
+          };
+        }));
+      } catch (error) {
+        showAlert('Data profil gagal dimuat', error instanceof Error ? error.message : 'Coba lagi nanti.');
+      } finally {
+        if (active) setIsLoadingProfile(false);
+      }
+    };
+    void loadProfileData();
+    return () => { active = false; };
+  }, [showAlert]);
 
   // --- Handlers Data Profil & Legalitas ---
   const openEditProfile = () => {
@@ -497,33 +456,33 @@ export default function ProfileScreen() {
     setDraftLegalDocs((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
   };
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
     if (!draftCompanyName.trim() || !draftEmail.trim()) {
-      Alert.alert('Validasi', 'Nama perusahaan dan email wajib diisi.');
+      showAlert('Validasi', 'Nama perusahaan dan email wajib diisi.');
       return;
     }
-    setProfile({
-      companyName: draftCompanyName.trim(),
-      roleLabel: draftRoleLabel.trim() || 'Vendor Mitra XPDC',
-      picName: draftPicName.trim() || '-',
-      address: draftAddress.trim() || '-',
-      npwp: draftNpwp.trim() || '-',
-      email: draftEmail.trim(),
-      phone: draftPhone.trim(),
-      legalDocuments: draftLegalDocs.map((d) => ({
-        ...d,
-        docNumber: d.docNumber.trim() || '-',
-        pdfFileName: d.pdfFileName.trim() || `${d.id}.pdf`,
-        pdfUrl: d.pdfUrl?.trim() || undefined,
-      })),
-    });
-    setEditProfileModal(false);
+    try {
+      const result = await apiRequest<{ profile: { name: string; email: string; phone: string } }>(
+        'vendor/profile',
+        { method: 'PATCH', body: JSON.stringify({ name: draftCompanyName.trim(), email: draftEmail.trim(), phone: draftPhone.trim() }) }
+      );
+      setProfile((current) => ({
+        ...current,
+        companyName: result.profile.name,
+        email: result.profile.email,
+        phone: result.profile.phone,
+      }));
+      setEditProfileModal(false);
+      showAlert('Profil tersimpan', 'Nama perusahaan, email, dan telepon sudah diperbarui.');
+    } catch (error) {
+      showAlert('Profil gagal disimpan', error instanceof Error ? error.message : 'Coba lagi nanti.');
+    }
   };
 
   const handleOpenLegalPdf = (doc: LegalDocumentItem) => {
     const fileLabel = doc.pdfFileName || `${doc.id}.pdf`;
     if (doc.pdfUrl && doc.pdfUrl.trim().length > 0) {
-      Alert.alert(
+      showAlert(
         `PDF ${doc.docLabel}`,
         `File: ${fileLabel}\nBuka atau unduh dokumen legalitas sekarang?`,
         [
@@ -537,7 +496,7 @@ export default function ProfileScreen() {
       return;
     }
 
-    Alert.alert(
+    showAlert(
       `PDF ${doc.docLabel}`,
       `Nomor: ${doc.docNumber}\nFile: ${fileLabel}\n\nSiap dihubungkan dengan endpoint/API dokumen legalitas dari database tim IT XPDC.`
     );
@@ -554,7 +513,7 @@ export default function ProfileScreen() {
   const handleDownloadOrOpenPdf = (item: ContractItem) => {
     const fileLabel = item.pdfFileName || `${item.contractNumber}.pdf`;
     if (item.pdfUrl && item.pdfUrl.trim().length > 0) {
-      Alert.alert(
+      showAlert(
         'Dokumen PDF Kontrak',
         `File: ${fileLabel}\nBuka atau unduh surat kontrak sekarang?`,
         [
@@ -568,7 +527,7 @@ export default function ProfileScreen() {
       return;
     }
 
-    Alert.alert(
+    showAlert(
       'Dokumen PDF Kontrak',
       `No. Kontrak: ${item.contractNumber}\nFile: ${fileLabel}\n\nDokumen PDF siap dihubungkan dengan endpoint/penyimpanan database tim IT XPDC.`
     );
@@ -609,7 +568,7 @@ export default function ProfileScreen() {
       fileName.trim() || `${docLabel}_${(plateNumber || 'KENDARAAN').replace(/\s+/g, '')}.pdf`;
 
     if (url && url.trim().length > 0) {
-      Alert.alert(
+      showAlert(
         `Dokumen PDF ${docLabel}`,
         `File: ${resolvedFile}\nBuka atau unduh dokumen ${docLabel} sekarang?`,
         [
@@ -623,136 +582,26 @@ export default function ProfileScreen() {
       return;
     }
 
-    Alert.alert(
+    showAlert(
       `Dokumen PDF ${docLabel}`,
       `Nopol: ${plateNumber || '-'}\nFile: ${resolvedFile}\n\nSiap dihubungkan dengan endpoint/API dokumen ${docLabel} dari database tim IT.`
     );
   };
 
   const openCreateVehicle = () => {
-    setEditingVehicleId(null);
-    setVehicleTruckType('CDD BOX');
-    setVehiclePlateNumber('');
-    setVehicleKirNumber('');
-    setVehicleStnkNumber('');
-    setVehicleOdometer('');
-    setVehicleUnits('');
-    setVehicleStatus('Siap Operasional');
-    setPhotoFront('');
-    setPhotoBack('');
-    setPhotoLeft('');
-    setPhotoRight('');
-    setPhotoKir('');
-    setPhotoStnk('');
-    setKirPdfFileName('Dokumen_KIR.pdf');
-    setKirPdfUrl('');
-    setStnkPdfFileName('Dokumen_STNK.pdf');
-    setStnkPdfUrl('');
-    setVehicleModalVisible(true);
+    showAlert('Tambah Kendaraan Belum Tersedia', 'API kendaraan saat ini hanya menyediakan daftar.');
   };
 
   const openEditVehicle = (item: VehicleItem) => {
-    setEditingVehicleId(item.id);
-    setVehicleTruckType(item.truckType);
-    setVehiclePlateNumber(item.plateNumber);
-    setVehicleKirNumber(item.kirNumber);
-    setVehicleStnkNumber(item.stnkNumber);
-    setVehicleOdometer(item.odometerKm);
-    setVehicleUnits(String(item.unitCount));
-    setVehicleStatus(item.status);
-    setPhotoFront(item.photos.front);
-    setPhotoBack(item.photos.back);
-    setPhotoLeft(item.photos.left);
-    setPhotoRight(item.photos.right);
-    setPhotoKir(item.photos.kir);
-    setPhotoStnk(item.photos.stnk);
-    setKirPdfFileName(item.docsPdf.kirPdfFileName);
-    setKirPdfUrl(item.docsPdf.kirPdfUrl || '');
-    setStnkPdfFileName(item.docsPdf.stnkPdfFileName);
-    setStnkPdfUrl(item.docsPdf.stnkPdfUrl || '');
-    setVehicleModalVisible(true);
+    showAlert('Edit Kendaraan Belum Tersedia', `API belum mendukung perubahan kendaraan ${item.plateNumber}.`);
   };
 
   const handleSaveVehicle = () => {
-    const parsedUnits = parseInt(vehicleUnits, 10);
-    if (Number.isNaN(parsedUnits) || parsedUnits <= 0) {
-      Alert.alert('Validasi', 'Jumlah unit (> 0) wajib diisi.');
-      return;
-    }
-    if (!vehiclePlateNumber.trim()) {
-      Alert.alert('Validasi', 'Nomor polisi (Nopol) wajib diisi.');
-      return;
-    }
-
-    const cleanPlate = vehiclePlateNumber.trim().toUpperCase();
-    const compactPlate = cleanPlate.replace(/[^a-zA-Z0-9]/g, '') || 'UNIT';
-
-    const nextPhotos: VehiclePhotos = {
-      front: photoFront.trim(),
-      back: photoBack.trim(),
-      left: photoLeft.trim(),
-      right: photoRight.trim(),
-      kir: photoKir.trim(),
-      stnk: photoStnk.trim(),
-    };
-
-    const nextDocsPdf: VehicleDocsPdf = {
-      kirPdfFileName: kirPdfFileName.trim() || `KIR_${compactPlate}.pdf`,
-      kirPdfUrl: kirPdfUrl.trim() || undefined,
-      stnkPdfFileName: stnkPdfFileName.trim() || `STNK_${compactPlate}.pdf`,
-      stnkPdfUrl: stnkPdfUrl.trim() || undefined,
-    };
-
-    if (editingVehicleId) {
-      setVehicles((prev) =>
-        prev.map((v) =>
-          v.id === editingVehicleId
-            ? {
-                ...v,
-                truckType: vehicleTruckType,
-                plateNumber: cleanPlate,
-                kirNumber: vehicleKirNumber.trim() || '-',
-                stnkNumber: vehicleStnkNumber.trim() || '-',
-                odometerKm: vehicleOdometer.trim() || '0 km',
-                unitCount: parsedUnits,
-                status: vehicleStatus,
-                photos: nextPhotos,
-                docsPdf: nextDocsPdf,
-              }
-            : v
-        )
-      );
-    } else {
-      const newId = `veh-${Date.now()}`;
-      setVehicles((prev) => [
-        {
-          id: newId,
-          truckType: vehicleTruckType,
-          plateNumber: cleanPlate,
-          kirNumber: vehicleKirNumber.trim() || '-',
-          stnkNumber: vehicleStnkNumber.trim() || '-',
-          odometerKm: vehicleOdometer.trim() || '0 km',
-          unitCount: parsedUnits,
-          status: vehicleStatus,
-          photos: nextPhotos,
-          docsPdf: nextDocsPdf,
-        },
-        ...prev,
-      ]);
-      setExpandedVehicleIds((prev) => ({ ...prev, [newId]: true }));
-    }
-    setVehicleModalVisible(false);
+    showAlert('Perubahan Armada Belum Tersedia', 'API saat ini hanya menampilkan kendaraan. Perubahan belum disimpan.');
   };
 
   const handleDeleteVehicle = (item: VehicleItem) => {
-    Alert.alert('Hapus Armada', `Hapus kendaraan "${item.plateNumber}"?`, [
-      { text: 'Batal', style: 'cancel' },
-      {
-        text: 'Hapus',
-        style: 'destructive',
-        onPress: () => setVehicles((prev) => prev.filter((v) => v.id !== item.id)),
-      },
-    ]);
+    showAlert('Hapus Armada Belum Tersedia', `API belum mendukung penghapusan ${item.plateNumber}.`);
   };
 
   const totalVehicleUnits = vehicles.reduce((acc, item) => acc + item.unitCount, 0);
@@ -789,7 +638,7 @@ export default function ProfileScreen() {
     const resolvedFile = fileName.trim() || `${docSlug}_${slugName}.pdf`;
 
     if (url && url.trim().length > 0) {
-      Alert.alert(
+      showAlert(
         `Dokumen PDF ${docLabel} Driver`,
         `Driver: ${driverFullName || '-'}\nFile: ${resolvedFile}\nBuka atau unduh dokumen ${docLabel} sekarang?`,
         [
@@ -803,117 +652,26 @@ export default function ProfileScreen() {
       return;
     }
 
-    Alert.alert(
+    showAlert(
       `Dokumen PDF ${docLabel} Driver`,
       `Driver: ${driverFullName || '-'}\nFile: ${resolvedFile}\n\nSiap dihubungkan dengan endpoint/API dokumen ${docLabel} driver dari database tim IT.`
     );
   };
 
   const openCreateDriver = () => {
-    setEditingDriverId(null);
-    setDriverName('');
-    setDriverType(driverSubTab);
-    setDriverNik('');
-    setDriverPhone('');
-    setDriverAreaOrRoute('');
-    setDriverStatus('Aktif');
-    setDriverSimNumber('');
-    setDriverSimType(driverSubTab === 'lintas' ? 'SIM B2 Umum' : 'SIM B1 Umum');
-    setDriverSimExpiry('');
-    setDriverEmergencyName('');
-    setDriverEmergencyPhone('');
-    setDriverKtpPhoto('');
-    setDriverSimPhoto('');
-    setDriverSelfieKtpPhoto('');
-    setDriverKtpPdfFileName('KTP_Driver.pdf');
-    setDriverKtpPdfUrl('');
-    setDriverSimPdfFileName('SIM_Driver.pdf');
-    setDriverSimPdfUrl('');
-    setDriverSelfieKtpPdfFileName('Selfie_KTP_Driver.pdf');
-    setDriverSelfieKtpPdfUrl('');
-    setDriverModalVisible(true);
+    showAlert('Tambah Driver Belum Tersedia', 'API driver saat ini hanya menyediakan daftar.');
   };
 
   const openEditDriver = (item: DriverItem) => {
-    setEditingDriverId(item.id);
-    setDriverName(item.name);
-    setDriverType(item.type);
-    setDriverNik(item.nik);
-    setDriverPhone(item.phone);
-    setDriverAreaOrRoute(item.areaOrRoute);
-    setDriverStatus(item.status);
-    setDriverSimNumber(item.simNumber);
-    setDriverSimType(item.simType);
-    setDriverSimExpiry(item.simExpiry);
-    setDriverEmergencyName(item.emergencyContactName);
-    setDriverEmergencyPhone(item.emergencyContactPhone);
-    setDriverKtpPhoto(item.ktpPhoto);
-    setDriverSimPhoto(item.simPhoto);
-    setDriverSelfieKtpPhoto(item.selfieKtpPhoto || '');
-    setDriverKtpPdfFileName(item.ktpPdfFileName);
-    setDriverKtpPdfUrl(item.ktpPdfUrl || '');
-    setDriverSimPdfFileName(item.simPdfFileName);
-    setDriverSimPdfUrl(item.simPdfUrl || '');
-    setDriverSelfieKtpPdfFileName(item.selfieKtpPdfFileName || 'Selfie_KTP_Driver.pdf');
-    setDriverSelfieKtpPdfUrl(item.selfieKtpPdfUrl || '');
-    setDriverModalVisible(true);
+    showAlert('Edit Driver Belum Tersedia', `API belum mendukung perubahan data ${item.name}.`);
   };
 
   const handleSaveDriver = () => {
-    if (!driverName.trim() || !driverPhone.trim()) {
-      Alert.alert('Validasi', 'Nama driver dan nomor HP wajib diisi.');
-      return;
-    }
-
-    const cleanName = driverName.trim();
-    const slugName = cleanName.replace(/[^a-zA-Z0-9_-]/g, '_') || 'Driver';
-
-    const payload: Omit<DriverItem, 'id'> = {
-      name: cleanName,
-      type: driverType,
-      nik: driverNik.trim() || '-',
-      phone: driverPhone.trim(),
-      areaOrRoute:
-        driverAreaOrRoute.trim() || (driverType === 'lintas' ? 'Jawa - Sumatra' : 'Jabodetabek'),
-      status: driverStatus,
-      simNumber: driverSimNumber.trim() || '-',
-      simType: driverSimType,
-      simExpiry: driverSimExpiry.trim() || '-',
-      emergencyContactName: driverEmergencyName.trim() || '-',
-      emergencyContactPhone: driverEmergencyPhone.trim() || '-',
-      ktpPhoto: driverKtpPhoto.trim(),
-      simPhoto: driverSimPhoto.trim(),
-      selfieKtpPhoto: driverSelfieKtpPhoto.trim(),
-      ktpPdfFileName: driverKtpPdfFileName.trim() || `KTP_${slugName}.pdf`,
-      ktpPdfUrl: driverKtpPdfUrl.trim() || undefined,
-      simPdfFileName: driverSimPdfFileName.trim() || `SIM_${slugName}.pdf`,
-      simPdfUrl: driverSimPdfUrl.trim() || undefined,
-      selfieKtpPdfFileName: driverSelfieKtpPdfFileName.trim() || `Selfie_KTP_${slugName}.pdf`,
-      selfieKtpPdfUrl: driverSelfieKtpPdfUrl.trim() || undefined,
-    };
-
-    if (editingDriverId) {
-      setDrivers((prev) =>
-        prev.map((d) => (d.id === editingDriverId ? { ...payload, id: editingDriverId } : d))
-      );
-    } else {
-      const newId = `drv-${Date.now()}`;
-      setDrivers((prev) => [{ ...payload, id: newId }, ...prev]);
-      setDriverSubTab(driverType);
-      setExpandedDriverIds((prev) => ({ ...prev, [newId]: true }));
-    }
-    setDriverModalVisible(false);
+    showAlert('Perubahan Driver Belum Tersedia', 'API saat ini hanya menampilkan driver. Perubahan belum disimpan.');
   };
 
   const handleDeleteDriver = (item: DriverItem) => {
-    Alert.alert('Hapus Driver', `Hapus data driver "${item.name}"?`, [
-      { text: 'Batal', style: 'cancel' },
-      {
-        text: 'Hapus',
-        style: 'destructive',
-        onPress: () => setDrivers((prev) => prev.filter((d) => d.id !== item.id)),
-      },
-    ]);
+    showAlert('Hapus Driver Belum Tersedia', `API belum mendukung penghapusan ${item.name}.`);
   };
 
   const areaOptions = [
@@ -949,7 +707,7 @@ export default function ProfileScreen() {
         ) : (
           <View style={styles.photoPlaceholderBox}>
             <MaterialCommunityIcons name="camera-outline" size={20} color="#0066FF" />
-            <Text style={styles.photoPlaceholderText}>{uri ? uri : 'Siap URL/Foto API'}</Text>
+            <Text style={styles.photoPlaceholderText}>Foto belum tersedia</Text>
           </View>
         )}
       </View>
@@ -969,7 +727,7 @@ export default function ProfileScreen() {
         <View style={styles.docPdfRow}>
           <TouchableOpacity
             style={styles.docPdfButton}
-            onPress={() => pickImageFromDevice(label, onChange, false)}
+            onPress={() => pickImageFromDevice(showAlert, label, onChange, false)}
             activeOpacity={0.8}
           >
             <MaterialCommunityIcons name="cloud-upload-outline" size={15} color="#0066FF" />
@@ -978,7 +736,7 @@ export default function ProfileScreen() {
 
           <TouchableOpacity
             style={styles.detailToggleButton}
-            onPress={() => pickImageFromDevice(label, onChange, true)}
+            onPress={() => pickImageFromDevice(showAlert, label, onChange, true)}
             activeOpacity={0.8}
           >
             <Text style={styles.detailToggleText}>Kamera</Text>
@@ -1050,6 +808,10 @@ export default function ProfileScreen() {
           </TouchableOpacity>
         </ScrollView>
 
+        {isLoadingProfile ? (
+          <ProfileLoadingSkeleton />
+        ) : (
+          <>
         {/* TAB 1: PROFIL & LEGALITAS */}
         {activeTab === 'profile' && (
           <View style={styles.profileCard}>
@@ -1542,7 +1304,9 @@ export default function ProfileScreen() {
                           • {item.status}
                         </Text>
                         <Text style={styles.contractSubtitle}>
-                          HP: {item.phone} • {item.simType} ({item.simNumber})
+                          {[item.phone && `HP: ${item.phone}`, `${item.simType}${item.simNumber ? ` (${item.simNumber})` : ''}`]
+                            .filter(Boolean)
+                            .join(' • ')}
                         </Text>
                       </View>
                       <TouchableOpacity
@@ -1645,6 +1409,8 @@ export default function ProfileScreen() {
               )}
             </View>
           </View>
+        )}
+          </>
         )}
       </ScrollView>
 

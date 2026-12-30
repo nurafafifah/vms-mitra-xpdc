@@ -12,15 +12,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import {
-  DealOrderItem,
-  getDealOrdersByCategory,
-  subscribeDealOrders,
-} from '../store/dealOrdersStore';
 import { styles } from '../styles/vendor/last-mile.styles';
-
-// GANTI URL API DI SINI
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://api.xpdc-logistik.com/v1';
+import { apiRequest } from '../services/mitra-api';
+import { OrderListSkeleton } from '../components/skeleton-block';
 
 type OperationalStatus =
   | 'Menunggu Konfirmasi'
@@ -62,63 +56,6 @@ const STATUS_TABS: Array<'Semua' | OperationalStatus> = [
   'Dibatalkan',
 ];
 
-const INITIAL_LAST_MILE_ORDERS: LastMileBatchOrder[] = [
-  {
-    id: 'lm-1',
-    trackingNumber: 'LM-2026-201',
-    dateLabel: 'Hari ini • Distribusi Tujuan Akhir',
-    driverName: 'Hendra Wijaya',
-    nopol: 'L 8934 XTR',
-    status: 'Sedang Dalam Perjalanan',
-    serviceType: 'Multidrop FTL',
-    areaZone: 'Surabaya Raya',
-    fleetType: 'CDD Box',
-    deliveries: [
-      {
-        id: 'dl-1',
-        resiNumber: 'RESI-9901',
-        recipientName: 'Gudang Central Nusantara',
-        address: 'Jl. Margomulyo No. 45, Tandes, Surabaya',
-        phone: '081233445566',
-        itemsSummary: '15 Karton • Elektronik Konsumsi',
-        note: 'Wajib tanda terima cap stempel penerima',
-        delivered: true,
-      },
-      {
-        id: 'dl-2',
-        resiNumber: 'RESI-9902',
-        recipientName: 'Toko Mandiri Sejahtera',
-        address: 'Jl. Ahmad Yani No. 128, Wonocolo, Surabaya',
-        phone: '081277889900',
-        itemsSummary: '10 Karton • Perlengkapan Rumah Tangga',
-        delivered: false,
-      },
-    ],
-  },
-  {
-    id: 'lm-2',
-    trackingNumber: 'LM-2026-202',
-    dateLabel: 'Hari ini • Jadwal Kirim Siang',
-    driverName: 'Syaiful Anwar',
-    nopol: 'H 8219 KXP',
-    status: 'Diterima',
-    serviceType: 'Direct FTL',
-    areaZone: 'Semarang Raya',
-    fleetType: 'Blind Van',
-    deliveries: [
-      {
-        id: 'dl-3',
-        resiNumber: 'RESI-9903',
-        recipientName: 'CV Pelita Harapan',
-        address: 'Jl. Brigjen Sudiarto No. 88, Gayamsari, Semarang',
-        phone: '081399001122',
-        itemsSummary: '8 Dus • Sparepart Kendaraan',
-        delivered: true,
-      },
-    ],
-  },
-];
-
 function getStatusBadgeStyle(status: OperationalStatus) {
   switch (status) {
     case 'Sedang Dalam Perjalanan':
@@ -138,49 +75,31 @@ function getStatusBadgeStyle(status: OperationalStatus) {
 export default function LastMileScreen() {
   const router = useRouter();
 
-  const [dealOrders, setDealOrders] = useState<DealOrderItem[]>(() =>
-    getDealOrdersByCategory('Last Mile')
-  );
-  const [orders, setOrders] = useState<LastMileBatchOrder[]>(INITIAL_LAST_MILE_ORDERS);
-  const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({
-    'lm-1': true,
-  });
+  const [orders, setOrders] = useState<LastMileBatchOrder[]>([]);
+  const [isLoadingOrders, setIsLoadingOrders] = useState(true);
+  const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({});
   const [selectedTab, setSelectedTab] = useState<'Semua' | OperationalStatus>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [filterService, setFilterService] = useState('Semua');
   const [filterArea, setFilterArea] = useState('Semua');
   const [filterFleet, setFilterFleet] = useState('Semua');
-
+  // Data order hanya berasal dari API; penawaran belum otomatis menjadi order.
   useEffect(() => {
-    setDealOrders(getDealOrdersByCategory('Last Mile'));
-    return subscribeDealOrders(() => {
-      setDealOrders(getDealOrdersByCategory('Last Mile'));
-    });
-  }, []);
-
-  // ENDPOINT ORDER LAST MILE
-  useEffect(() => {
+    let active = true;
     const fetchLastMileOrders = async () => {
       try {
-        const response = await fetch(`${API_URL}/vendor/orders/last-mile`, {
-          method: 'GET',
-          headers: {
-            Authorization: 'Bearer TOKEN_AUTH_VENDOR',
-            'Content-Type': 'application/json',
-          },
-        });
-
-        const result = await response.json();
-        if (result.success && Array.isArray(result.data) && result.data.length > 0) {
-          setOrders(result.data);
-        }
+        const data = await apiRequest<LastMileBatchOrder[]>('vendor/orders/last-mile');
+        if (active) setOrders(data || []);
       } catch (error) {
-        console.log('Gagal memuat order Last Mile dari API:', error);
+        if (active) setOrders([]);
+        console.warn('Gagal memuat order Last Mile dari API:', error);
+      } finally {
+        if (active) setIsLoadingOrders(false);
       }
     };
-
-    fetchLastMileOrders();
+    void fetchLastMileOrders();
+    return () => { active = false; };
   }, []);
 
   const toggleExpandOrder = (orderId: string) => {
@@ -203,48 +122,7 @@ export default function LastMileScreen() {
     Linking.openURL(`https://wa.me/${cleanPhone}?text=${message}`);
   };
 
-  const mapDealToLastMile = (item: DealOrderItem, idx: number): LastMileBatchOrder => {
-    const derivedStatus: OperationalStatus =
-      item.driverName && item.driverNopol
-        ? idx % 2 === 0
-          ? 'Diproses'
-          : 'Sedang Dalam Perjalanan'
-        : 'Menunggu Konfirmasi';
-
-    const resolvedServiceType: 'Direct FTL' | 'Multidrop FTL' =
-      item.cargo.toLowerCase().includes('multi') || item.route.includes(',')
-        ? 'Multidrop FTL'
-        : 'Direct FTL';
-
-    return {
-      id: item.id,
-      trackingNumber: item.code,
-      dateLabel: `${item.route} • Jadwal Distribusi Aktif`,
-      driverName: item.driverName || 'Menunggu Driver',
-      nopol: item.driverNopol || '-',
-      status: derivedStatus,
-      serviceType: resolvedServiceType,
-      areaZone: item.route.split('→')[1]?.trim() || 'Surabaya Raya',
-      fleetType: item.truck,
-      deliveries: [
-        {
-          id: `${item.id}-dl-1`,
-          resiNumber: item.code,
-          recipientName: item.driverName ? `Driver: ${item.driverName}` : 'Tujuan Pengantaran',
-          address: item.dropoffPoint,
-          phone: '081234567890',
-          itemsSummary: `${item.cargo} • Harga Deal Rp ${item.bidPrice.toLocaleString('id-ID')}`,
-          note: `Asal: ${item.pickupPoint}`,
-          delivered: false,
-        },
-      ],
-    };
-  };
-
-  const mappedDealOrders = dealOrders.map((item, idx) => mapDealToLastMile(item, idx));
-  const combinedOrders: LastMileBatchOrder[] = [...mappedDealOrders, ...orders];
-
-  const filteredOrders = combinedOrders.filter((order) => {
+  const filteredOrders = orders.filter((order) => {
     const matchesTab = selectedTab === 'Semua' || order.status === selectedTab;
     const q = searchQuery.toLowerCase();
     const matchesSearch =
@@ -405,7 +283,9 @@ export default function LastMileScreen() {
           </ScrollView>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-            {filteredOrders.length === 0 ? (
+            {isLoadingOrders ? (
+              <OrderListSkeleton />
+            ) : filteredOrders.length === 0 ? (
               <View style={styles.emptyContainer}>
                 <MaterialCommunityIcons name="truck-outline" size={44} color="#94A3B8" />
                 <Text style={styles.emptyText}>Tidak ada order Last Mile yang cocok.</Text>

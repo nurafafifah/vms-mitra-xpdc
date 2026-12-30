@@ -12,15 +12,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import {
-  DealOrderItem,
-  getDealOrdersByCategory,
-  subscribeDealOrders,
-} from '../store/dealOrdersStore';
 import { styles } from '../styles/vendor/first-mile.styles';
-
-// GANTI URL API DI SINI
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://api.xpdc-logistik.com/v1';
+import { apiRequest } from '../services/mitra-api';
+import { OrderListSkeleton } from '../components/skeleton-block';
 
 type OperationalStatus =
   | 'Menunggu Konfirmasi'
@@ -62,64 +56,6 @@ const STATUS_TABS: Array<'Semua' | OperationalStatus> = [
   'Dibatalkan',
 ];
 
-const INITIAL_FIRST_MILE_ORDERS: FirstMileBatchOrder[] = [
-  {
-    id: 'fm-1',
-    trackingNumber: 'FM-2026-101',
-    dateLabel: 'Hari ini • Jadwal Pickup Pagi',
-    driverName: 'Ahmad Fauzi',
-    nopol: 'B 8421 KXP',
-    status: 'Sedang Dalam Perjalanan',
-    serviceType: 'Multidrop FTL',
-    areaZone: 'Jabodetabek',
-    fleetType: 'CDD Box',
-    pickups: [
-      {
-        id: 'pk-1',
-        resiNumber: 'RESI-8801',
-        customerName: 'PT Maju Jaya Sentosa',
-        address: 'Jl. Industri Raya Blok C4, Cikarang, Bekasi',
-        phone: '081234567890',
-        itemsSummary: '18 Karton • Elektronik & Sparepart',
-        note: 'Hubungi security gerbang 2 sebelum masuk',
-        done: true,
-      },
-      {
-        id: 'pk-2',
-        resiNumber: 'RESI-8802',
-        customerName: 'CV Berkah Abadi Logistik',
-        address: 'Jl. Raya Serang KM 14, Cikupa, Tangerang',
-        phone: '081298765432',
-        itemsSummary: '24 Karton • Kemasan Plastik Industri',
-        done: false,
-      },
-    ],
-  },
-  {
-    id: 'fm-2',
-    trackingNumber: 'FM-2026-102',
-    dateLabel: 'Hari ini • Jadwal Pickup Siang',
-    driverName: 'Dedi Kurniawan',
-    nopol: 'D 8712 VXP',
-    status: 'Menunggu Konfirmasi',
-    serviceType: 'Direct FTL',
-    areaZone: 'Bandung Raya',
-    fleetType: 'Blind Van',
-    pickups: [
-      {
-        id: 'pk-3',
-        resiNumber: 'RESI-8803',
-        customerName: 'Toko Sumber Makmur',
-        address: 'Jl. Soekarno Hatta No. 210, Bandung',
-        phone: '08135551234',
-        itemsSummary: '12 Dus • Tekstil & Bahan Kain',
-        note: 'Pickup maksimal jam 15:00 WIB',
-        done: false,
-      },
-    ],
-  },
-];
-
 function getStatusBadgeStyle(status: OperationalStatus) {
   switch (status) {
     case 'Sedang Dalam Perjalanan':
@@ -139,49 +75,31 @@ function getStatusBadgeStyle(status: OperationalStatus) {
 export default function FirstMileScreen() {
   const router = useRouter();
 
-  const [dealOrders, setDealOrders] = useState<DealOrderItem[]>(() =>
-    getDealOrdersByCategory('First Mile')
-  );
-  const [orders, setOrders] = useState<FirstMileBatchOrder[]>(INITIAL_FIRST_MILE_ORDERS);
-  const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({
-    'fm-1': true,
-  });
+  const [orders, setOrders] = useState<FirstMileBatchOrder[]>([]);
+  const [isLoadingOrders, setIsLoadingOrders] = useState(true);
+  const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({});
   const [selectedTab, setSelectedTab] = useState<'Semua' | OperationalStatus>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [filterService, setFilterService] = useState('Semua');
   const [filterArea, setFilterArea] = useState('Semua');
   const [filterFleet, setFilterFleet] = useState('Semua');
-
+  // Data order hanya berasal dari API; penawaran belum otomatis menjadi order.
   useEffect(() => {
-    setDealOrders(getDealOrdersByCategory('First Mile'));
-    return subscribeDealOrders(() => {
-      setDealOrders(getDealOrdersByCategory('First Mile'));
-    });
-  }, []);
-
-  // ENDPOINT ORDER FIRST MILE
-  useEffect(() => {
+    let active = true;
     const fetchFirstMileOrders = async () => {
       try {
-        const response = await fetch(`${API_URL}/vendor/orders/first-mile`, {
-          method: 'GET',
-          headers: {
-            Authorization: 'Bearer TOKEN_AUTH_VENDOR',
-            'Content-Type': 'application/json',
-          },
-        });
-
-        const result = await response.json();
-        if (result.success && Array.isArray(result.data) && result.data.length > 0) {
-          setOrders(result.data);
-        }
+        const data = await apiRequest<FirstMileBatchOrder[]>('vendor/orders/first-mile');
+        if (active) setOrders(data || []);
       } catch (error) {
-        console.log('Gagal memuat order First Mile dari API:', error);
+        if (active) setOrders([]);
+        console.warn('Gagal memuat order First Mile dari API:', error);
+      } finally {
+        if (active) setIsLoadingOrders(false);
       }
     };
-
-    fetchFirstMileOrders();
+    void fetchFirstMileOrders();
+    return () => { active = false; };
   }, []);
 
   const toggleExpandOrder = (orderId: string) => {
@@ -204,48 +122,7 @@ export default function FirstMileScreen() {
     Linking.openURL(`https://wa.me/${cleanPhone}?text=${message}`);
   };
 
-  const mapDealToFirstMile = (item: DealOrderItem, idx: number): FirstMileBatchOrder => {
-    const derivedStatus: OperationalStatus =
-      item.driverName && item.driverNopol
-        ? idx % 2 === 0
-          ? 'Diproses'
-          : 'Sedang Dalam Perjalanan'
-        : 'Menunggu Konfirmasi';
-
-    const resolvedServiceType: 'Direct FTL' | 'Multidrop FTL' =
-      item.cargo.toLowerCase().includes('multi') || item.route.includes(',')
-        ? 'Multidrop FTL'
-        : 'Direct FTL';
-
-    return {
-      id: item.id,
-      trackingNumber: item.code,
-      dateLabel: `${item.route} • Jadwal Pickup Aktif`,
-      driverName: item.driverName || 'Menunggu Driver',
-      nopol: item.driverNopol || '-',
-      status: derivedStatus,
-      serviceType: resolvedServiceType,
-      areaZone: item.route.split('→')[0]?.trim() || 'Jabodetabek',
-      fleetType: item.truck,
-      pickups: [
-        {
-          id: `${item.id}-pk-1`,
-          resiNumber: item.code,
-          customerName: item.driverName ? `Driver: ${item.driverName}` : 'Penjemputan Order',
-          address: item.pickupPoint,
-          phone: '081234567890',
-          itemsSummary: `${item.cargo} • Harga Deal Rp ${item.bidPrice.toLocaleString('id-ID')}`,
-          note: `Tujuan: ${item.dropoffPoint}`,
-          done: false,
-        },
-      ],
-    };
-  };
-
-  const mappedDealOrders = dealOrders.map((item, idx) => mapDealToFirstMile(item, idx));
-  const combinedOrders: FirstMileBatchOrder[] = [...mappedDealOrders, ...orders];
-
-  const filteredOrders = combinedOrders.filter((order) => {
+  const filteredOrders = orders.filter((order) => {
     const matchesTab = selectedTab === 'Semua' || order.status === selectedTab;
     const q = searchQuery.toLowerCase();
     const matchesSearch =
@@ -406,7 +283,9 @@ export default function FirstMileScreen() {
           </ScrollView>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-            {filteredOrders.length === 0 ? (
+            {isLoadingOrders ? (
+              <OrderListSkeleton />
+            ) : filteredOrders.length === 0 ? (
               <View style={styles.emptyContainer}>
                 <MaterialCommunityIcons name="truck-outline" size={44} color="#94A3B8" />
                 <Text style={styles.emptyText}>Tidak ada order First Mile yang cocok.</Text>

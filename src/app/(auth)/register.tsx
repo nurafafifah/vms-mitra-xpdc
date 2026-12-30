@@ -5,7 +5,6 @@ import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useState } from "react";
 import {
-  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -18,9 +17,7 @@ import {
 } from "react-native";
 
 import { styles } from "../../styles/auth/register.styles";
-
-// GANTI URL API DI SINI
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "";
+import { useAppAlert } from "../../components/app-alert-provider";
 
 type DocType = "nib" | "npwp";
 
@@ -41,6 +38,7 @@ const LOCATION_OPTIONS = [
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const showAlert = useAppAlert();
 
   const [companyName, setCompanyName] = useState("");
   const [address, setAddress] = useState("");
@@ -65,7 +63,7 @@ export default function RegisterScreen() {
   const pickFromGallery = async (type: DocType) => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert(
+      showAlert(
         "Izin Galeri Diperlukan",
         "Aktifkan izin akses galeri/foto di pengaturan HP untuk memilih dokumen."
       );
@@ -108,13 +106,13 @@ export default function RegisterScreen() {
         mimeType: file.mimeType,
       });
     } catch {
-      Alert.alert("Gagal Membuka Folder", "Tidak dapat mengakses folder file di perangkat.");
+      showAlert("Gagal Membuka Folder", "Tidak dapat mengakses folder file di perangkat.");
     }
   };
 
   const onPickDoc = (type: DocType) => {
     const label = type === "nib" ? "NIB / SIUP" : "NPWP perusahaan";
-    Alert.alert(
+    showAlert(
       `Pilih Sumber File (${label})`,
       "Pilih file dari galeri foto atau folder penyimpanan HP:",
       [
@@ -125,87 +123,11 @@ export default function RegisterScreen() {
     );
   };
 
-  // ENDPOINT REGISTRASI MITRA VENDOR
-  const submitRegistrationApi = async () => {
-    if (!API_URL || !nibDoc || !npwpDoc) return false;
-
-    const formData = new FormData();
-    formData.append("company_name", companyName.trim());
-    formData.append("address", address.trim());
-    formData.append("location", location.trim());
-    formData.append("phone", phone.trim());
-    formData.append("email", email.trim().toLowerCase());
-    if (referralCode.trim()) {
-      formData.append("referral_code", referralCode.trim());
-    }
-
-    formData.append("nib_document", {
-      uri: nibDoc.uri,
-      name: nibDoc.name,
-      type: nibDoc.mimeType || "application/octet-stream",
-    } as any);
-
-    formData.append("npwp_document", {
-      uri: npwpDoc.uri,
-      name: npwpDoc.name,
-      type: npwpDoc.mimeType || "application/octet-stream",
-    } as any);
-
-    try {
-      const res = await fetch(`${API_URL}/vendor/register`, {
-        method: "POST",
-        body: formData,
-      });
-      return res.ok;
-    } catch {
-      return false;
-    }
-  };
-
-  const onSubmit = async () => {
-    if (submitting) return;
-
-    if (
-      !companyName.trim() ||
-      !address.trim() ||
-      !location.trim() ||
-      !phone.trim() ||
-      !email.trim() ||
-      !nibDoc ||
-      !npwpDoc
-    ) {
-      Alert.alert(
-        "Data Belum Lengkap",
-        "Lengkapi seluruh field bertanda (*) termasuk dokumen NIB/SIUP dan NPWP mitra vendor."
-      );
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const apiOk = await submitRegistrationApi();
-      if (API_URL && !apiOk) {
-        Alert.alert("Gagal Mengirim", "Pendaftaran gagal dikirim ke server, coba lagi.");
-        return;
-      }
-
-      try {
-        localStorage?.setItem("vendorName", companyName.trim());
-      } catch {}
-
-      Alert.alert(
-        "Pendaftaran Mitra Vendor Terkirim",
-        `Pengajuan kemitraan untuk ${companyName.trim()} telah diterima. Tim XPDC akan memproses pendaftaran mitra vendor Anda setelah data diverifikasi.`,
-        [
-          {
-            text: "Ke Halaman Login",
-            onPress: () => router.replace("/(auth)/login" as any),
-          },
-        ]
-      );
-    } finally {
-      setSubmitting(false);
-    }
+  const onSubmit = () => {
+    showAlert(
+      "Pendaftaran Belum Tersedia",
+      "Endpoint registrasi mitra sedang ditunda. Data yang diisi belum dikirim atau disimpan."
+    );
   };
 
   return (
@@ -236,8 +158,7 @@ export default function RegisterScreen() {
             <Text style={styles.kickerText}>REGISTRASI MITRA VENDOR</Text>
             <Text style={styles.pageTitle}>Daftar Mitra Vendor</Text>
             <Text style={styles.pageDesc}>
-              Lengkapi data perusahaan dan dokumen pendukung mitra vendor. Tim XPDC akan
-              memproses pendaftaran Anda setelah data dikirim.
+              Pendaftaran mitra sedang ditunda. Formulir ini belum terhubung ke server dan belum menyimpan data.
             </Text>
 
             <View style={styles.divider} />

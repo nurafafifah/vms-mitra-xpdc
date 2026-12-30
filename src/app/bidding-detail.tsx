@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { styles } from '../styles/vendor/bidding-detail.styles';
+import { canSubmitBidding, formatJakartaDateTime } from '../utils/bidding';
 
 export default function BiddingDetailScreen() {
   const router = useRouter();
@@ -33,6 +34,7 @@ export default function BiddingDetailScreen() {
   const category = params.category || 'Mid Mile';
   const routeLabel = `${params.origin || 'Jakarta'} → ${params.destination || 'Surabaya'}`;
   const isClosingSoon = params.status === 'Segera Ditutup';
+  const canSubmitBid = canSubmitBidding(params.status);
 
   const handleGoToSubmit = () => {
     router.push({
@@ -137,7 +139,7 @@ export default function BiddingDetailScreen() {
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Batas Waktu Bidding</Text>
                 <Text style={styles.infoValue}>
-                  {params.deadline || 'Berakhir hari ini, 15:00 WIB'}
+                  {formatJakartaDateTime(params.deadline) || 'Berakhir hari ini, 15:00 WIB'}
                 </Text>
               </View>
 
@@ -149,14 +151,16 @@ export default function BiddingDetailScreen() {
               </View>
             </View>
 
-            <TouchableOpacity
-              style={styles.primaryButton}
-              activeOpacity={0.85}
-              onPress={handleGoToSubmit}
-            >
-              <MaterialCommunityIcons name="gavel" size={18} color="#FFFFFF" />
-              <Text style={styles.primaryButtonText}>Ajukan Penawaran</Text>
-            </TouchableOpacity>
+            {canSubmitBid && (
+              <TouchableOpacity
+                style={styles.primaryButton}
+                activeOpacity={0.85}
+                onPress={handleGoToSubmit}
+              >
+                <MaterialCommunityIcons name="gavel" size={18} color="#FFFFFF" />
+                <Text style={styles.primaryButtonText}>Ajukan Penawaran</Text>
+              </TouchableOpacity>
+            )}
           </ScrollView>
         </View>
       </SafeAreaView>

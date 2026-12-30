@@ -12,15 +12,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import {
-  DealOrderItem,
-  getDealOrdersByCategory,
-  subscribeDealOrders,
-} from '../store/dealOrdersStore';
 import { styles } from '../styles/vendor/mid-mile.styles';
-
-// GANTI URL API DI SINI
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://api.xpdc-logistik.com/v1';
+import { apiRequest } from '../services/mitra-api';
+import { OrderListSkeleton } from '../components/skeleton-block';
 
 type OperationalStatus =
   | 'Menunggu Konfirmasi'
@@ -53,37 +47,6 @@ const STATUS_TABS: Array<'Semua' | OperationalStatus> = [
   'Dibatalkan',
 ];
 
-const INITIAL_MID_MILE_ORDERS: MidMileOrder[] = [
-  {
-    id: 'mm-1',
-    orderNumber: 'MM-2026-081',
-    route: 'Jakarta → Surabaya',
-    origin: 'Pool Cakung, Jakarta Timur',
-    destination: 'Gudang Waru, Surabaya',
-    status: 'Sedang Dalam Perjalanan',
-    serviceType: 'Direct FTL',
-    tollStatus: 'Tol Trans Jawa Aktif',
-    truckType: 'Fuso Bak',
-    driverName: 'Budi Santoso',
-    nopol: 'B 9123 XTR',
-    sla: 'Estimasi tiba 18:00 WIB',
-  },
-  {
-    id: 'mm-2',
-    orderNumber: 'MM-2026-082',
-    route: 'Bandung → Semarang',
-    origin: 'Rancaekek, Bandung',
-    destination: 'Kaligawe, Semarang',
-    status: 'Menunggu Konfirmasi',
-    serviceType: 'Multidrop FTL',
-    tollStatus: 'Tol Cisumdawu - Semarang',
-    truckType: 'Wingbox',
-    driverName: 'Rizky Pratama',
-    nopol: 'B 9481 KXP',
-    sla: 'Jadwal berangkat besok 07:00 WIB',
-  },
-];
-
 function getStatusBadgeStyle(status: OperationalStatus) {
   switch (status) {
     case 'Sedang Dalam Perjalanan':
@@ -103,46 +66,30 @@ function getStatusBadgeStyle(status: OperationalStatus) {
 export default function MidMileScreen() {
   const router = useRouter();
 
-  const [dealOrders, setDealOrders] = useState<DealOrderItem[]>(() =>
-    getDealOrdersByCategory('Mid Mile')
-  );
-  const [orders, setOrders] = useState<MidMileOrder[]>(INITIAL_MID_MILE_ORDERS);
+  const [orders, setOrders] = useState<MidMileOrder[]>([]);
+  const [isLoadingOrders, setIsLoadingOrders] = useState(true);
   const [selectedTab, setSelectedTab] = useState<'Semua' | OperationalStatus>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [filterService, setFilterService] = useState('Semua');
   const [filterToll, setFilterToll] = useState('Semua');
   const [filterTruck, setFilterTruck] = useState('Semua');
-
+  // Data order hanya berasal dari API; penawaran belum otomatis menjadi order.
   useEffect(() => {
-    setDealOrders(getDealOrdersByCategory('Mid Mile'));
-    return subscribeDealOrders(() => {
-      setDealOrders(getDealOrdersByCategory('Mid Mile'));
-    });
-  }, []);
-
-  // ENDPOINT ORDER MID MILE
-  useEffect(() => {
+    let active = true;
     const fetchMidMileOrders = async () => {
       try {
-        const response = await fetch(`${API_URL}/vendor/orders/mid-mile`, {
-          method: 'GET',
-          headers: {
-            Authorization: 'Bearer TOKEN_AUTH_VENDOR',
-            'Content-Type': 'application/json',
-          },
-        });
-
-        const result = await response.json();
-        if (result.success && Array.isArray(result.data) && result.data.length > 0) {
-          setOrders(result.data);
-        }
+        const data = await apiRequest<MidMileOrder[]>('vendor/orders/mid-mile');
+        if (active) setOrders(data || []);
       } catch (error) {
-        console.log('Gagal memuat order Mid Mile dari API:', error);
+        if (active) setOrders([]);
+        console.warn('Gagal memuat order Mid Mile dari API:', error);
+      } finally {
+        if (active) setIsLoadingOrders(false);
       }
     };
-
-    fetchMidMileOrders();
+    void fetchMidMileOrders();
+    return () => { active = false; };
   }, []);
 
   const handleOpenMaps = (destination: string) => {
@@ -150,39 +97,7 @@ export default function MidMileScreen() {
     Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`);
   };
 
-  const mapDealToOperational = (item: DealOrderItem, index: number): MidMileOrder => {
-    const derivedStatus: OperationalStatus =
-      item.driverName && item.driverNopol
-        ? index % 2 === 0
-          ? 'Diproses'
-          : 'Sedang Dalam Perjalanan'
-        : 'Menunggu Konfirmasi';
-
-    const resolvedServiceType: 'Direct FTL' | 'Multidrop FTL' =
-      item.cargo.toLowerCase().includes('multi') || item.route.includes(',')
-        ? 'Multidrop FTL'
-        : 'Direct FTL';
-
-    return {
-      id: item.id,
-      orderNumber: item.code,
-      route: item.route,
-      origin: item.pickupPoint,
-      destination: item.dropoffPoint,
-      status: derivedStatus,
-      serviceType: resolvedServiceType,
-      tollStatus: 'Tol Trans Jawa Aktif',
-      truckType: item.truck,
-      driverName: item.driverName || 'Menunggu Driver',
-      nopol: item.driverNopol || '-',
-      sla: `Harga Deal Rp ${item.bidPrice.toLocaleString('id-ID')}`,
-    };
-  };
-
-  const mappedDealOrders = dealOrders.map((item, idx) => mapDealToOperational(item, idx));
-  const combinedOrders: MidMileOrder[] = [...mappedDealOrders, ...orders];
-
-  const filteredOrders = combinedOrders.filter((item) => {
+  const filteredOrders = orders.filter((item) => {
     const matchesTab = selectedTab === 'Semua' || item.status === selectedTab;
     const q = searchQuery.toLowerCase();
     const matchesSearch =
@@ -336,7 +251,9 @@ export default function MidMileScreen() {
           </ScrollView>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-            {filteredOrders.length === 0 ? (
+            {isLoadingOrders ? (
+              <OrderListSkeleton />
+            ) : filteredOrders.length === 0 ? (
               <View style={styles.emptyContainer}>
                 <MaterialCommunityIcons name="truck-outline" size={44} color="#94A3B8" />
                 <Text style={styles.emptyText}>Tidak ada order Mid Mile yang cocok.</Text>
